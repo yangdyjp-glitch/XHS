@@ -352,10 +352,20 @@ export const noteRouter = router({
       set.add(item.day);
       recordedMap.set(item.noteId, set);
     }
-    return noteList.map((note) => ({
-      ...note,
-      recordedDays: [...(recordedMap.get(note.id) ?? new Set<number>())].sort((a, b) => a - b),
-    }));
+    const now = Date.now();
+    return noteList
+      .map((note) => ({
+        ...note,
+        recordedDays: [...(recordedMap.get(note.id) ?? new Set<number>())].sort((a, b) => a - b),
+      }))
+      .filter((note) => {
+        if (!note.publishedAt) return false;
+        const age = Math.floor((now - new Date(note.publishedAt).getTime()) / 86_400_000);
+        const recordedDays = new Set(note.recordedDays);
+        return (SNAPSHOT_DAYS as readonly number[]).some(
+          (day) => age >= day && !recordedDays.has(day),
+        );
+      });
   }),
 
   create: protectedProcedure

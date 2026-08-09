@@ -38,9 +38,9 @@ export default function DataEntryPage() {
     { enabled: !!selectedNote, refetchOnWindowFocus: false }
   );
   const upsertMutation = trpc.metric.upsert.useMutation({
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       setSaveMsg(data.updated ? "已更新" : "已保存");
-      metricsQuery.refetch();
+      await Promise.all([metricsQuery.refetch(), notesQuery.refetch()]);
       setTimeout(() => setSaveMsg(""), 2000);
     },
   });
@@ -67,10 +67,23 @@ export default function DataEntryPage() {
     }
   }, [metricsQuery.data, selectedDay]);
 
+  useEffect(() => {
+    if (!selectedNote || !notesQuery.isSuccess) return;
+    if (notesQuery.data.some((item) => item.id === selectedNote)) return;
+    setSelectedNote(null);
+    setSelectedDay(1);
+    setForm({ impression: "", view: "", likeCount: "", collect: "", commentCount: "", shareCount: "", coverClickRate: "", notes: "" });
+    setCollapsed(false);
+  }, [notesQuery.data, notesQuery.isSuccess, selectedNote]);
+
   const handleSelectNote = (noteId: number) => {
     if (noteId === selectedNote) return;
+    const target = notesQuery.data?.find((item) => item.id === noteId);
+    const firstMissingDueDay = target?.publishedAt
+      ? getAvailableSnapshots(target.publishedAt).find((day) => !target.recordedDays.includes(day))
+      : undefined;
     setSelectedNote(noteId);
-    setSelectedDay(1);
+    setSelectedDay(firstMissingDueDay ?? 1);
     setForm({ impression: "", view: "", likeCount: "", collect: "", commentCount: "", shareCount: "", coverClickRate: "", notes: "" });
     setSaveMsg("");
     setCollapsed(false);
@@ -110,7 +123,7 @@ export default function DataEntryPage() {
       <div className="mb-6">
         <p className="eyebrow mb-1">DATA ENTRY</p>
         <h1 className="editorial-heading text-[28px] leading-tight">数据录入</h1>
-        <p className="text-sm text-muted mt-1">手工新增或修改帖子在 T+1、T+7、T+14 的数据快照。</p>
+        <p className="text-sm text-muted mt-1">仅显示已到填写时间、但尚未完成数据录入的帖子。</p>
         <div className="h-[1.5px] bg-ink mt-3" />
       </div>
 
