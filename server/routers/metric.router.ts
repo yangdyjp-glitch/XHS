@@ -119,6 +119,8 @@ export const metricRouter = router({
       if (!note) throw new TRPCError({ code: "NOT_FOUND", message: "笔记不存在" });
       if (note.accountStatus !== "active") throw new TRPCError({ code: "BAD_REQUEST", message: "该账号已暂停或归档" });
       if (!note.publishedAt) throw new TRPCError({ code: "BAD_REQUEST", message: "帖子尚未同步真实发布时间" });
+      const dueAt = new Date(note.publishedAt).getTime() + input.daysSincePublish * 86_400_000;
+      if (dueAt > Date.now()) throw new TRPCError({ code: "BAD_REQUEST", message: `该帖子尚未到 T+${input.daysSincePublish}` });
       if (ctx.user.role !== "leader") {
         const owned = await db
           .select({ id: accounts.id })

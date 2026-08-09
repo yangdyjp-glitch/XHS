@@ -110,6 +110,7 @@ export default function DataEntryPage() {
       <div className="mb-6">
         <p className="eyebrow mb-1">DATA ENTRY</p>
         <h1 className="editorial-heading text-[28px] leading-tight">数据录入</h1>
+        <p className="text-sm text-muted mt-1">手工新增或修改帖子在 T+1、T+7、T+14 的数据快照。</p>
         <div className="h-[1.5px] bg-ink mt-3" />
       </div>
 
@@ -120,7 +121,7 @@ export default function DataEntryPage() {
           <div className="space-y-2 max-h-[70vh] overflow-y-auto">
             {notesQuery.isLoading && <p className="text-sm text-muted font-serif italic">加载中...</p>}
             {notesQuery.data?.length === 0 && (
-              <p className="text-sm text-muted font-serif italic">暂无待录入数据的笔记</p>
+              <p className="text-sm text-muted font-serif italic">暂无可录入数据的帖子</p>
             )}
             {notesQuery.data?.map((n) => {
               if (!n.publishedAt) return null;
@@ -138,17 +139,20 @@ export default function DataEntryPage() {
                     {n.accountName} · {new Date(n.publishedAt).toLocaleDateString("zh-CN", { timeZone: "UTC" })}
                   </div>
                   <div className="flex gap-1 mt-1.5">
-                    {SNAPSHOT_DAYS.map((d) => (
-                      <span
-                        key={d}
-                        className={`font-mono text-[10px] px-1.5 py-0.5 ${
-                          avail.includes(d) ? "status-ok" : "bg-paper-alt text-muted"
-                        }`}
-                        style={{ borderRadius: 3 }}
-                      >
-                        T+{d}
-                      </span>
-                    ))}
+                    {SNAPSHOT_DAYS.map((d) => {
+                      const recorded = n.recordedDays.includes(d);
+                      return (
+                        <span
+                          key={d}
+                          className={`font-mono text-[10px] px-1.5 py-0.5 ${
+                            recorded ? "status-ok" : avail.includes(d) ? "bg-[#FEF3C7] text-[#92400E]" : "bg-paper-alt text-muted"
+                          }`}
+                          style={{ borderRadius: 3 }}
+                        >
+                          T+{d}{recorded ? " ✓" : ""}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -232,7 +236,7 @@ export default function DataEntryPage() {
                 <div className="mt-5 flex items-center gap-3">
                   <button
                     onClick={handleSave}
-                    disabled={upsertMutation.isPending}
+                    disabled={upsertMutation.isPending || !availableDays.includes(selectedDay)}
                     className="bg-ink text-card px-6 py-2 text-sm font-medium rounded-full hover:bg-ink-soft disabled:opacity-50"
                   >
                     {upsertMutation.isPending ? "保存中..." : "保存数据"}

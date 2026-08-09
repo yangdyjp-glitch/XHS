@@ -128,6 +128,83 @@ function runOpencli(args, timeout = 60000) {
   });
 }
 
+function addProfile(args, profile) {
+  if (profile) args.push("--profile", String(profile));
+  return args;
+}
+
+function getNoteHost(noteUrl) {
+  try {
+    return new URL(noteUrl).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function isRednoteUrl(noteUrl) {
+  const host = getNoteHost(noteUrl);
+  return host === "rednote.com" || host.endsWith(".rednote.com");
+}
+
+function publishedAtFromNoteId(noteId) {
+  const value = String(noteId || "");
+  if (!/^[a-f0-9]{24}$/i.test(value)) return null;
+  const timestamp = Number.parseInt(value.slice(0, 8), 16);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(timestamp) || timestamp < 1_000_000_000 || timestamp > nowSeconds + 600) return null;
+  return new Date(timestamp * 1000).toISOString();
+}
+
+function parseRows(raw) {
+  const parsed = JSON.parse(raw);
+  if (Array.isArray(parsed)) return parsed;
+  if (Array.isArray(parsed?.data)) return parsed.data;
+  return [];
+}
+
+function publicRednoteRowsToDetail(rows, noteId, fallbackTitle) {
+  const getValue = (...names) => rows.find((row) => names.includes(String(row?.field ?? row?.metric ?? "")))?.value;
+  const existingTitle = String(fallbackTitle || "").trim();
+  const usableFallbackTitle = existingTitle && existingTitle !== "待同步" ? existingTitle : "";
+  const title = String(getValue("title", "标题") || usableFallbackTitle || `RedNote 帖子 ${String(noteId).slice(-8)}`).trim();
+  const publishedAt = publishedAtFromNoteId(noteId);
+  if (!publishedAt) throw new Error("Unable to derive publish time from RedNote note ID");
+  return [
+    { section: "元数据", metric: "title", value: title },
+    { section: "元数据", metric: "published_at", value: publishedAt },
+    { section: "公开数据", metric: "点赞数", value: getValue("likes", "点赞") || 0 },
+    { section: "公开数据", metric: "收藏数", value: getValue("collects", "收藏") || 0 },
+    { section: "公开数据", metric: "评论数", value: getValue("comments", "评论") || 0 },
+  ];
+}
+
+function shortError(error) {
+  return String(error?.message || error || "unknown error").replace(/\s+/g, " ").slice(0, 280);
+}
+
+async function getBrowserProfiles() {
+  const loadStatus = () => fetch("http://127.0.0.1:19825/status", { signal: AbortSignal.timeout(5000) });
+  let response;
+  try {
+    response = await loadStatus();
+  } catch {
+    // The OpenCLI daemon starts lazily on the first browser-backed command.
+    // Trigger it once, then read the connected Chrome profiles from /status.
+    try { runOpencli(["xiaohongshu", "creator-profile", "-f", "json"], 15000); } catch { /* profile discovery still works after command failure */ }
+    response = await loadStatus();
+  }
+  if (!response.ok) throw new Error(`OpenCLI daemon status returned ${response.status}`);
+  const status = await response.json();
+  return Array.isArray(status?.profiles)
+    ? status.profiles
+      .filter((profile) => typeof profile?.contextId === "string" && profile.contextId.trim())
+      .map((profile) => ({
+        contextId: profile.contextId.trim(),
+        extensionVersion: profile.extensionVersion || null,
+      }))
+    : [];
+}
+
 function findFirstImage(dir) {
   if (!fs.existsSync(dir)) return null;
   const files = [];
@@ -143,21 +220,17 @@ function findFirstImage(dir) {
   return files[0] || null;
 }
 
-function readCover(noteUrl, noteId) {
+function readCover(noteUrl, noteId, profile) {
   if (!noteUrl) return null;
   let adapter;
-  try {
-    const host = new URL(noteUrl).hostname.toLowerCase();
-    if (host === "xiaohongshu.com" || host.endsWith(".xiaohongshu.com")) adapter = "xiaohongshu";
-    else if (host === "rednote.com" || host.endsWith(".rednote.com")) adapter = "rednote";
-    else return null;
-  } catch {
-    return null;
-  }
+  const host = getNoteHost(noteUrl);
+  if (host === "xiaohongshu.com" || host.endsWith(".xiaohongshu.com")) adapter = "xiaohongshu";
+  else if (host === "rednote.com" || host.endsWith(".rednote.com")) adapter = "rednote";
+  else return null;
   const outputDir = path.join(os.tmpdir(), `xhs-cover-${process.pid}-${Date.now()}`);
   try {
     fs.mkdirSync(outputDir, { recursive: true });
-    runOpencli([adapter, "download", noteUrl, "--output", outputDir, "-f", "json"], 120000);
+    runOpencli(addProfile([adapter, "download", noteUrl, "--output", outputDir, "-f", "json"], profile), 120000);
     const imagePath = findFirstImage(outputDir);
     if (!imagePath) return null;
     const buffer = fs.readFileSync(imagePath);
@@ -189,17 +262,31 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && req.url === "/health") {
     res.writeHead(200, headers);
-    res.end(JSON.stringify({ status: "ok", version: "2.2" }));
+    res.end(JSON.stringify({ status: "ok", version: "2.3" }));
     return;
   }
 
-  if (req.method === "GET" && req.url === "/whoami") {
+  if (req.method === "GET" && req.url === "/profiles") {
     try {
+      const profiles = await getBrowserProfiles();
+      res.writeHead(200, headers);
+      res.end(JSON.stringify({ ok: true, profiles }));
+    } catch (err) {
+      res.writeHead(200, headers);
+      res.end(JSON.stringify({ ok: false, profiles: [], error: shortError(err) }));
+    }
+    return;
+  }
+
+  if (req.method === "GET" && req.url?.startsWith("/whoami")) {
+    try {
+      const requestUrl = new URL(req.url, `http://127.0.0.1:${PORT}`);
+      const profile = requestUrl.searchParams.get("profile") || undefined;
       let raw;
       try {
-        raw = runOpencli(["xiaohongshu", "whoami", "-f", "json"]);
+        raw = runOpencli(addProfile(["xiaohongshu", "whoami", "-f", "json"], profile));
       } catch {
-        raw = runOpencli(["xiaohongshu", "creator-profile", "-f", "json"]);
+        raw = runOpencli(addProfile(["xiaohongshu", "creator-profile", "-f", "json"], profile));
       }
       const data = JSON.parse(raw);
       res.writeHead(200, headers);
@@ -224,13 +311,39 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: "noteId must be a 24-character Xiaohongshu ID" }));
         return;
       }
-      const args = ["xiaohongshu", "creator-note-detail", String(body.noteId), "-f", "json"];
-      if (body.profile) args.push("--profile", String(body.profile));
-      const raw = runOpencli(args);
-      const data = JSON.parse(raw);
-      const cover = body.includeCover ? readCover(body.noteUrl, body.noteId) : null;
+      let data;
+      let source = "creator";
+      let metricsAvailable = true;
+      let warning = null;
+      try {
+        const raw = runOpencli(addProfile(
+          ["xiaohongshu", "creator-note-detail", String(body.noteId), "-f", "json"],
+          body.profile,
+        ));
+        data = parseRows(raw);
+        if (data.length === 0) throw new Error("Xiaohongshu creator backend returned no detail rows");
+      } catch (creatorError) {
+        if (!isRednoteUrl(body.noteUrl)) throw creatorError;
+        metricsAvailable = false;
+        try {
+          const raw = runOpencli(addProfile(
+            ["rednote", "note", String(body.noteUrl), "-f", "json"],
+            body.profile,
+          ), 120000);
+          const publicRows = parseRows(raw);
+          if (publicRows.length === 0) throw new Error("RedNote public page returned no rows");
+          data = publicRednoteRowsToDetail(publicRows, body.noteId, body.fallbackTitle);
+          source = "rednote-public";
+          warning = "已读取 RedNote 公开资料；创作后台指标不可用，请在“数据录入”中手工填写 T+N 数据。";
+        } catch (publicError) {
+          data = publicRednoteRowsToDetail([], body.noteId, body.fallbackTitle);
+          source = "rednote-id";
+          warning = `RedNote 页面未返回完整资料，已按帖子 ID 识别发布时间；请手工录入 T+N 数据。后台：${shortError(creatorError)}；公开页：${shortError(publicError)}`;
+        }
+      }
+      const cover = body.includeCover ? readCover(body.noteUrl, body.noteId, body.profile) : null;
       res.writeHead(200, headers);
-      res.end(JSON.stringify({ ok: true, data, cover }));
+      res.end(JSON.stringify({ ok: true, data, cover, source, metricsAvailable, warning }));
     } catch (err) {
       res.writeHead(200, headers);
       res.end(JSON.stringify(normalizeOpencliError(err)));
@@ -242,7 +355,11 @@ const server = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ error: "Not found" }));
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`[XHS Agent] Running on http://127.0.0.1:${PORT}`);
-  console.log("[XHS Agent] Waiting for fetch requests from the platform...");
-});
+if (require.main === module) {
+  server.listen(PORT, "127.0.0.1", () => {
+    console.log(`[XHS Agent] Running on http://127.0.0.1:${PORT}`);
+    console.log("[XHS Agent] Waiting for fetch requests from the platform...");
+  });
+}
+
+module.exports = { getNoteHost, isRednoteUrl, publishedAtFromNoteId, publicRednoteRowsToDetail, getBrowserProfiles };

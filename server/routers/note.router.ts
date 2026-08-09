@@ -231,6 +231,7 @@ export const noteRouter = router({
       publishedAt: z.string().datetime(),
       coverImage: z.string().url().optional(),
       snapshots: z.array(snapshotInput).max(SNAPSHOT_DAYS.length),
+      warning: z.string().trim().max(1000).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       await assertNoteAccess(ctx.user, input.id);
@@ -243,7 +244,7 @@ export const noteRouter = router({
         finalTitle: input.title.trim(),
         publishedAt,
         syncStatus: "synced",
-        syncError: null,
+        syncError: input.warning || null,
         lastSyncedAt: new Date(),
       };
       if (input.coverImage) update.coverImage = input.coverImage;
@@ -351,13 +352,10 @@ export const noteRouter = router({
       set.add(item.day);
       recordedMap.set(item.noteId, set);
     }
-    const now = Date.now();
-    return noteList.filter((note) => {
-      if (!note.publishedAt) return false;
-      const age = Math.floor((now - new Date(note.publishedAt).getTime()) / 86_400_000);
-      const days = recordedMap.get(note.id) ?? new Set<number>();
-      return SNAPSHOT_DAYS.some((day) => age >= day && !days.has(day));
-    });
+    return noteList.map((note) => ({
+      ...note,
+      recordedDays: [...(recordedMap.get(note.id) ?? new Set<number>())].sort((a, b) => a - b),
+    }));
   }),
 
   create: protectedProcedure

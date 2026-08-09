@@ -7,9 +7,22 @@ import { SNAPSHOT_DAYS } from "@shared/enums.js";
 import { computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, parseXhsMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
 
 const AGENT_URL = "http://127.0.0.1:19527";
+const MIN_AGENT_VERSION = "2.3";
 
-type AgentStatus = "checking" | "online" | "offline";
+type AgentStatus = "checking" | "online" | "offline" | "outdated";
 type SyncProgress = { id: number; title: string; status: "running" | "done" | "error"; message: string };
+type BrowserProfile = { contextId: string; extensionVersion?: string | null };
+
+function isVersionAtLeast(current: string, minimum: string): boolean {
+  const currentParts = current.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const minimumParts = minimum.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  for (let index = 0; index < Math.max(currentParts.length, minimumParts.length); index += 1) {
+    const currentPart = currentParts[index] || 0;
+    const minimumPart = minimumParts[index] || 0;
+    if (currentPart !== minimumPart) return currentPart > minimumPart;
+  }
+  return true;
+}
 
 function extractUrls(value: string): string[] {
   const matches = value.match(/https?:\/\/[^\s]+/gi) ?? [];
@@ -41,6 +54,8 @@ export default function PostsPage() {
   const [links, setLinks] = useState("");
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("checking");
   const [xhsAccount, setXhsAccount] = useState<string>("");
+  const [browserProfiles, setBrowserProfiles] = useState<BrowserProfile[]>([]);
+  const [selectedProfile, setSelectedProfile] = useState("");
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState<SyncProgress[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -61,24 +76,52 @@ export default function PostsPage() {
   const markErrorMutation = trpc.note.markSyncError.useMutation();
   const deleteMutation = trpc.note.delete.useMutation({ onSuccess: () => postsQuery.refetch() });
 
+  const checkWhoami = async (profile?: string) => {
+    setXhsAccount("");
+    const suffix = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+    try {
+      const response = await fetch(`${AGENT_URL}/whoami${suffix}`, { signal: AbortSignal.timeout(15_000) });
+      const result = await response.json();
+      if (result.ok) {
+        const raw = result.data;
+        const name = raw?.nickname || raw?.username || raw?.name || raw?.userName
+          || (Array.isArray(raw) ? raw.find((row: any) => row.metric === "昵称")?.value : "");
+        setXhsAccount(name || "已登录");
+      }
+    } catch {
+      setXhsAccount("");
+    }
+  };
+
   const checkAgent = async () => {
     setAgentStatus("checking");
     setXhsAccount("");
+    setBrowserProfiles([]);
+    setSelectedProfile("");
     try {
       const health = await fetch(`${AGENT_URL}/health`, { signal: AbortSignal.timeout(3_000) });
       if (!health.ok) throw new Error("代理未响应");
+      const healthInfo = await health.json();
+      if (!isVersionAtLeast(String(healthInfo?.version || "0"), MIN_AGENT_VERSION)) {
+        setAgentStatus("outdated");
+        return;
+      }
       setAgentStatus("online");
       try {
-        const response = await fetch(`${AGENT_URL}/whoami`, { signal: AbortSignal.timeout(15_000) });
+        const response = await fetch(`${AGENT_URL}/profiles`, { signal: AbortSignal.timeout(6_000) });
         const result = await response.json();
-        if (result.ok) {
-          const raw = result.data;
-          const name = raw?.nickname || raw?.username || raw?.name || raw?.userName
-            || (Array.isArray(raw) ? raw.find((row: any) => row.metric === "昵称")?.value : "");
-          setXhsAccount(name || "已登录");
-        }
+        const profiles = result.ok && Array.isArray(result.profiles) ? result.profiles as BrowserProfile[] : [];
+        setBrowserProfiles(profiles);
+        const savedProfile = localStorage.getItem("xhs-browser-profile") || "";
+        const profile = profiles.some((item) => item.contextId === savedProfile)
+          ? savedProfile
+          : profiles.length === 1
+          ? profiles[0].contextId
+          : "";
+        setSelectedProfile(profile);
+        if (profile) await checkWhoami(profile);
       } catch {
-        setXhsAccount("");
+        setBrowserProfiles([]);
       }
     } catch {
       setAgentStatus("offline");
@@ -86,6 +129,12 @@ export default function PostsPage() {
   };
 
   useEffect(() => { void checkAgent(); }, []);
+
+  const handleProfileChange = (profile: string) => {
+    setSelectedProfile(profile);
+    localStorage.setItem("xhs-browser-profile", profile);
+    void checkWhoami(profile);
+  };
 
   const updateProgress = (id: number, patch: Partial<SyncProgress>) => {
     setProgress((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
@@ -95,7 +144,17 @@ export default function PostsPage() {
     if (!accountId || syncing) return;
     setMessage("");
     if (agentStatus !== "online") {
-      setMessage("链接已经保存；本地抓取代理未运行，启动代理后点击“同步到期数据”即可继续。");
+      setMessage(agentStatus === "outdated"
+        ? "本地抓取代理版本过旧，请更新 _xhs-agent 后重启电脑。"
+        : "链接已经保存；本地抓取代理未运行，启动代理后点击“同步到期数据”即可继续。");
+      return;
+    }
+    if (browserProfiles.length > 1 && !selectedProfile) {
+      setMessage("检测到多个 Chrome 资料，请先在右侧选择本次同步使用的资料。");
+      return;
+    }
+    if (browserProfiles.length === 0) {
+      setMessage("未检测到 OpenCLI 浏览器扩展，请确认 Chrome 已打开且扩展已启用。");
       return;
     }
 
@@ -125,6 +184,8 @@ export default function PostsPage() {
           body: JSON.stringify({
             noteId: item.externalNoteId,
             noteUrl: item.xhsNoteUrl,
+            fallbackTitle: item.finalTitle,
+            profile: selectedProfile || undefined,
             includeCover: item.needsMetadata && !item.coverImage,
           }),
           signal: AbortSignal.timeout(190_000),
@@ -137,13 +198,18 @@ export default function PostsPage() {
         const detail = result.data as XhsDetailRow[];
         const metadata = parseXhsMetadata(detail);
         if (!metadata.title || !metadata.publishedAt) {
-          throw new Error("未识别到帖子标题或真实发布时间，请确认当前 Chrome 登录了对应创作者账号");
+          throw new Error("未识别到帖子标题或发布时间，请确认当前 Chrome 登录了对应账号");
         }
         const dueDays = getDueSnapshotDays(metadata.publishedAt, item.existingDays);
         const hasDailyTrend = hasXhsDailyTrend(detail);
         const currentAge = Math.floor((Date.now() - new Date(metadata.publishedAt).getTime()) / 86_400_000);
-        const snapshotDays = hasDailyTrend ? dueDays : dueDays.filter((day) => day === currentAge);
-        const historicalTrendUnavailable = snapshotDays.length < dueDays.length;
+        const metricsAvailable = result.metricsAvailable !== false;
+        const snapshotDays = !metricsAvailable
+          ? []
+          : hasDailyTrend
+          ? dueDays
+          : dueDays.filter((day) => day === currentAge);
+        const historicalTrendUnavailable = metricsAvailable && snapshotDays.length < dueDays.length;
         const snapshots = snapshotDays.map((day) => computeXhsSnapshot(detail, metadata.publishedAt!, day));
         updateProgress(item.id, { message: "正在保存首图和到期快照…" });
 
@@ -155,11 +221,14 @@ export default function PostsPage() {
           publishedAt: metadata.publishedAt,
           coverImage,
           snapshots,
+          warning: result.warning || undefined,
         });
         updateProgress(item.id, {
           title: metadata.title,
           status: "done",
-          message: historicalTrendUnavailable
+          message: !metricsAvailable
+            ? "RedNote 资料已识别；请到“数据录入”手工填写到期指标"
+            : historicalTrendUnavailable
             ? "资料已同步；后台暂未返回历史趋势，到期快照会在后续同步时继续补抓"
             : snapshots.length > 0
             ? `已同步资料并更新 ${snapshots.map((snapshot) => `T+${snapshot.daysSincePublish}`).join("、")}`
@@ -263,9 +332,22 @@ export default function PostsPage() {
         <div className="card-surface p-5 space-y-4">
           <p className="eyebrow">同步环境</p>
           <div className="flex items-center gap-2 text-sm">
-            <span className={`w-2.5 h-2.5 rounded-full ${agentStatus === "online" ? "bg-[#22C55E]" : agentStatus === "offline" ? "bg-[#EF4444]" : "bg-[#F59E0B] animate-pulse"}`} />
-            <span>{agentStatus === "online" ? "本地代理已连接" : agentStatus === "offline" ? "本地代理未运行" : "正在检测本地代理"}</span>
+            <span className={`w-2.5 h-2.5 rounded-full ${agentStatus === "online" ? "bg-[#22C55E]" : agentStatus === "offline" ? "bg-[#EF4444]" : "bg-[#F59E0B]"}`} />
+            <span>{agentStatus === "online" ? "本地代理已连接" : agentStatus === "offline" ? "本地代理未运行" : agentStatus === "outdated" ? "本地代理需要更新" : "正在检测本地代理"}</span>
           </div>
+          {agentStatus === "outdated" && <p className="text-xs text-[#92400E]">请替换为最新版 _xhs-agent 文件并重启电脑（要求版本 {MIN_AGENT_VERSION} 以上）。</p>}
+          {agentStatus === "online" && browserProfiles.length === 0 && <p className="text-xs text-[#991B1B]">未检测到 OpenCLI 浏览器扩展，请确认扩展已启用。</p>}
+          {browserProfiles.length > 1 && (
+            <Dropdown
+              value={selectedProfile}
+              onChange={handleProfileChange}
+              placeholder="选择 Chrome 资料"
+              options={browserProfiles.map((profile, index) => ({
+                value: profile.contextId,
+                label: `Chrome 资料 ${index + 1} · ${profile.contextId}`,
+              }))}
+            />
+          )}
           {xhsAccount && <p className="text-sm text-muted">小红书账号：<span className="text-ink font-medium">{xhsAccount}</span></p>}
           <button onClick={checkAgent} className="mono-data text-accent hover:text-accent-deep">重新检测</button>
           <div className="grid grid-cols-3 gap-2 pt-2 border-t border-hairline text-center">
@@ -315,7 +397,12 @@ export default function PostsPage() {
                     {post.latestMetric?.coverClickRate != null && (
                       <p className="text-xs text-muted mt-2">首图点击率 <span className="font-mono text-accent">{post.latestMetric.coverClickRate.toFixed(2)}%</span></p>
                     )}
-                    {post.syncStatus !== "synced" && <p className="text-xs text-[#991B1B] mt-1 line-clamp-2">{post.syncError || "等待自动同步"}</p>}
+                    {post.syncError && (
+                      <p className={`text-xs mt-1 line-clamp-2 ${post.syncStatus === "synced" ? "text-[#92400E]" : "text-[#991B1B]"}`}>
+                        {post.syncError}
+                      </p>
+                    )}
+                    {post.syncStatus !== "synced" && !post.syncError && <p className="text-xs text-[#991B1B] mt-1">等待自动同步</p>}
                     <div className="flex items-center gap-3 mt-2">
                       <NoteLink raw={post.xhsNoteUrl} className="text-xs text-accent hover:underline">查看帖子</NoteLink>
                       <button

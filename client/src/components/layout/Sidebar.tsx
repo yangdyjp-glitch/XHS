@@ -6,9 +6,6 @@ import { cn } from "../../lib/utils.js";
 const NAV_COMMON = [
   { path: "/", label: "帖子管理", sub: "POSTS" },
   { path: "/calendar", label: "发布日历", sub: "CALENDAR" },
-];
-
-const NAV_TEACHER = [
   { path: "/data-entry", label: "数据录入", sub: "DATA ENTRY" },
 ];
 
@@ -98,7 +95,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
 
       {/* Nav */}
       <nav className="px-4 py-6 space-y-2">
-        {[...NAV_COMMON, ...(isLeader ? NAV_LEADER : NAV_TEACHER), ...navTail].map((item) => (
+        {[...NAV_COMMON, ...(isLeader ? NAV_LEADER : []), ...navTail].map((item) => (
           <Link
             key={item.path}
             href={item.path}
