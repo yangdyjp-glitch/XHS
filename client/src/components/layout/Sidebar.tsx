@@ -24,6 +24,12 @@ const NAV_TAIL_TEACHER = [
   { path: "/topics", label: "选题库", sub: "KNOWLEDGE" },
 ];
 
+const NAV_OBSERVER = [
+  { path: "/calendar", label: "发布日历", sub: "CALENDAR" },
+  { path: "/data-overview", label: "数据情况", sub: "DATA" },
+  { path: "/dashboard", label: "矩阵总览", sub: "OVERVIEW" },
+];
+
 const ADMIN_ITEMS = [
   { path: "/admin/accounts", label: "账号管理", sub: "ACCOUNTS" },
   { path: "/admin/users", label: "用户管理", sub: "USERS" },
@@ -37,7 +43,7 @@ interface SidebarProps {
 
 export default function Sidebar({ open, onClose }: SidebarProps) {
   const [location, navigate] = useLocation();
-  const { user, logout, isLeader, isTeacher, selectedAccountId, setSelectedAccountId } = useAuth();
+  const { user, logout, isLeader, isTeacher, isObserver, selectedAccountId, setSelectedAccountId } = useAuth();
 
   // Query selected account name for teachers
   const accountsQuery = trpc.account.listByOwner.useQuery(undefined, {
@@ -52,6 +58,9 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
     path === "/" ? location === "/" : location.startsWith(path);
 
   const navTail = isTeacher ? NAV_TAIL_TEACHER : NAV_TAIL_LEADER;
+  const navItems = isObserver
+    ? NAV_OBSERVER
+    : [...NAV_COMMON, ...(isLeader ? NAV_LEADER : []), ...navTail];
 
   const sidebarContent = (
     <>
@@ -95,7 +104,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
 
       {/* Nav */}
       <nav className="px-4 py-6 space-y-2">
-        {[...NAV_COMMON, ...(isLeader ? NAV_LEADER : []), ...navTail].map((item) => (
+        {navItems.map((item) => (
           <Link
             key={item.path}
             href={item.path}

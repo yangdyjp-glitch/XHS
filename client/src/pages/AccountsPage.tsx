@@ -109,6 +109,7 @@ export default function AccountsPage() {
     mainColor: "#1F3864",
     weeklyTarget: 3,
   });
+  const accountOwners = usersList?.filter((user) => user.role !== "observer" && user.isActive) ?? [];
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -186,7 +187,7 @@ export default function AccountsPage() {
                 placeholder="请选择"
                 options={[
                   { value: "0", label: "请选择" },
-                  ...(usersList?.map((u) => ({ value: String(u.id), label: u.name })) || []),
+                  ...accountOwners.map((u) => ({ value: String(u.id), label: u.name })),
                 ]}
                 disabled={createAccount.isPending}
               />
@@ -246,7 +247,7 @@ export default function AccountsPage() {
               <Dropdown
                 value={String(editing.ownerId)}
                 onChange={(v) => setEditing({ ...editing, ownerId: Number(v) })}
-                options={usersList?.map((u) => ({ value: String(u.id), label: u.name })) || []}
+                options={accountOwners.map((u) => ({ value: String(u.id), label: u.name }))}
                 disabled={updateAccount.isPending}
               />
             </div>

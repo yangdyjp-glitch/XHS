@@ -50,8 +50,8 @@ function usePrefetchData() {
 }
 
 function AppRoutes() {
-  const { user, isLoading, isTeacher, selectedAccountId, setSelectedAccountId } = useAuth();
-  const [location] = useLocation();
+  const { user, isLoading, isTeacher, isObserver, selectedAccountId, setSelectedAccountId } = useAuth();
+  const [location, navigate] = useLocation();
   const activeOwnerAccountsQuery = trpc.account.listByOwner.useQuery(undefined, {
     enabled: Boolean(user) && Boolean(isTeacher),
     staleTime: 0,
@@ -68,6 +68,14 @@ function AppRoutes() {
       setSelectedAccountId(null);
     }
   }, [activeOwnerAccountsQuery.isSuccess, isTeacher, selectedAccountId, selectedAccountIsActive, setSelectedAccountId]);
+
+  useEffect(() => {
+    if (!isObserver || user?.mustChangePassword) return;
+    const allowedRoutes = ["/calendar", "/data-overview", "/dashboard"];
+    if (!allowedRoutes.some((path) => location === path || location.startsWith(`${path}/`))) {
+      navigate("/calendar", { replace: true });
+    }
+  }, [isObserver, location, navigate, user?.mustChangePassword]);
 
   if (isLoading) {
     return (
@@ -96,17 +104,17 @@ function AppRoutes() {
         <ErrorBoundary key={location}>
         <Suspense fallback={<div className="flex items-center justify-center py-20 text-muted">加载中...</div>}>
           <Switch>
-            <Route path="/" component={PostsPage} />
+            {!isObserver && <Route path="/" component={PostsPage} />}
             <Route path="/calendar" component={CalendarPage} />
-            <Route path="/data-entry" component={DataEntryPage} />
+            {!isObserver && <Route path="/data-entry" component={DataEntryPage} />}
             <Route path="/data-overview" component={DataOverviewPage} />
-            <Route path="/reviews" component={ReviewPage} />
-            <Route path="/recommendations" component={RecommendationPage} />
-            <Route path="/topics" component={RecommendationPage} />
-            {!isTeacher && <Route path="/dashboard" component={DashboardPage} />}
-            {!isTeacher && <Route path="/admin/accounts" component={AccountsPage} />}
-            {!isTeacher && <Route path="/admin/users" component={UsersPage} />}
-            {!isTeacher && <Route path="/admin/types" component={TypesPage} />}
+            {!isObserver && <Route path="/reviews" component={ReviewPage} />}
+            {!isObserver && <Route path="/recommendations" component={RecommendationPage} />}
+            {!isObserver && <Route path="/topics" component={RecommendationPage} />}
+            {(user.role === "leader" || isObserver) && <Route path="/dashboard" component={DashboardPage} />}
+            {user.role === "leader" && <Route path="/admin/accounts" component={AccountsPage} />}
+            {user.role === "leader" && <Route path="/admin/users" component={UsersPage} />}
+            {user.role === "leader" && <Route path="/admin/types" component={TypesPage} />}
             <Route>
               <div className="text-center py-20 text-gray-400">页面不存在</div>
             </Route>

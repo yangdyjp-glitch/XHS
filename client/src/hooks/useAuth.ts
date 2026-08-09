@@ -72,6 +72,7 @@ export function useAuth() {
     isLeader: user?.role === "leader",
     isTeacher: user?.role === "teacher" || user?.role === "editor",
     isEditor: user?.role === "editor",
+    isObserver: user?.role === "observer",
     impersonator: user?.impersonator ?? null,
     selectedAccountId,
     setSelectedAccountId,

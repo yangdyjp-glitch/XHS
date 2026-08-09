@@ -43,6 +43,21 @@ export const accounts = pgTable("accounts", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+export const observerAccountAssignments = pgTable(
+  "observer_account_assignments",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [unique("uq_observer_account_assignment").on(table.userId, table.accountId)]
+);
+
 export const columns = pgTable("columns", {
   id: serial("id").primaryKey(),
   name: varchar("name", { length: 100 }).notNull(),

@@ -46,6 +46,10 @@ app.post("/api/upload", async (req, res) => {
       res.status(401).json({ error: "请先登录" });
       return;
     }
+    if (user.role === "observer") {
+      res.status(403).json({ error: "观察者无权上传文件" });
+      return;
+    }
 
     if (!supabase) {
       res.status(500).json({ error: "存储服务未配置" });
@@ -142,6 +146,7 @@ app.get("/api/metric/pending", async (req, res) => {
     const { users } = await import("../drizzle/schema.js");
     const [user] = await db.select().from(users).where(eq(users.id, payload.userId)).limit(1);
     if (!user) { res.status(401).json({ error: "User not found" }); return; }
+    if (user.role === "observer") { res.status(403).json({ error: "Observer access is read-only" }); return; }
 
     const conditions = [];
     if (user.role === "teacher" || user.role === "editor") {
@@ -185,6 +190,7 @@ app.post("/api/metric/upsert", async (req, res) => {
     if (!(SNAPSHOT_DAYS as readonly number[]).includes(input.daysSincePublish)) { res.status(400).json({ error: "Invalid daysSincePublish" }); return; }
     const [currentUser] = await db.select({ role: users.role }).from(users).where(eq(users.id, payload.userId)).limit(1);
     if (!currentUser) { res.status(401).json({ error: "User no longer exists" }); return; }
+    if (currentUser.role === "observer") { res.status(403).json({ error: "Observer access is read-only" }); return; }
     const [note] = await db.select({ publishedAt: notes.publishedAt, accountId: notes.accountId, accountStatus: accounts.status }).from(notes).leftJoin(accounts, eq(notes.accountId, accounts.id)).where(eq(notes.id, input.noteId)).limit(1);
     if (!note) { res.status(404).json({ error: "Note not found" }); return; }
     if (note.accountStatus !== "active") { res.status(400).json({ error: "Account is paused or archived" }); return; }
@@ -242,6 +248,15 @@ async function runAutoMigrations() {
     `);
     // “编辑”角色取消；历史编辑账号统一迁移为老师。
     await db.execute(sql`UPDATE users SET role = 'teacher', updated_at = now() WHERE role = 'editor'`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS observer_account_assignments (
+        id serial PRIMARY KEY,
+        user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        account_id integer NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        created_at timestamp DEFAULT now() NOT NULL,
+        CONSTRAINT uq_observer_account_assignment UNIQUE (user_id, account_id)
+      )
+    `);
     console.log("[Compass] Direct-post sync columns and employee role migration ensured.");
 
     // Feature 1: Add deleted_at column to topics

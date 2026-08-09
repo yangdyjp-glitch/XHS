@@ -64,12 +64,26 @@ export async function verifyUploadAuth(req: Request) {
 
 const t = initTRPC.context<Context>().create();
 
+const OBSERVER_ALLOWED_PATHS = new Set([
+  "auth.me",
+  "auth.changePassword",
+  "auth.stopImpersonating",
+  "account.listActive",
+  "note.listManaged",
+  "note.listWithMetrics",
+  "dashboard.overview",
+  "dashboard.rankings",
+]);
+
 export const router = t.router;
 export const publicProcedure = t.procedure;
 
-export const protectedProcedure = t.procedure.use(async ({ ctx, next }) => {
+export const protectedProcedure = t.procedure.use(async ({ ctx, next, path }) => {
   if (!ctx.user) {
     throw new TRPCError({ code: "UNAUTHORIZED", message: "请先登录" });
+  }
+  if (ctx.user.role === "observer" && !OBSERVER_ALLOWED_PATHS.has(path)) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "观察者仅可查看已分配账号的日历、数据情况和矩阵总览" });
   }
   return next({ ctx: { ...ctx, user: ctx.user } });
 });

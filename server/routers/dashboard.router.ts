@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { eq, and, gte, desc, sql, isNotNull, inArray } from "drizzle-orm";
+import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
 import { accounts, users, notes, metricSnapshots } from "../../drizzle/schema.js";
+import { getAccessibleAccountIds } from "../accountAccess.js";
 
 interface NoteWithScore {
   noteId: number;
@@ -102,9 +104,28 @@ async function fetchAllNotesWithScores(since?: Date, accountIds?: number[]): Pro
 export const dashboardRouter = router({
   overview: protectedProcedure
   .input(z.object({ period: dashboardPeriodSchema }).optional())
-  .query(async ({ input }) => {
+  .query(async ({ ctx, input }) => {
     const period = input?.period ?? "30";
     const periodStart = getPeriodStart(period);
+    const accessibleIds = await getAccessibleAccountIds(ctx.user);
+    if (accessibleIds.length === 0) {
+      return {
+        accounts: [],
+        totals: {
+          totalAccounts: 0,
+          totalNotesThisWeek: 0,
+          totalNotesInPeriod: 0,
+          totalNotesMonth: 0,
+          totalImpression: 0,
+          totalView: 0,
+          totalLike: 0,
+          totalCollect: 0,
+          totalComment: 0,
+          topicsByStatus: {},
+        },
+        period,
+      };
+    }
     const accts = await db
       .select({
         id: accounts.id,
@@ -117,10 +138,10 @@ export const dashboardRouter = router({
       })
       .from(accounts)
       .leftJoin(users, eq(accounts.ownerId, users.id))
-      .where(eq(accounts.status, "active"))
+      .where(and(eq(accounts.status, "active"), inArray(accounts.id, accessibleIds)))
       .orderBy(accounts.createdAt);
 
-    const periodNotes = await fetchAllNotesWithScores(periodStart);
+    const periodNotes = await fetchAllNotesWithScores(periodStart, accessibleIds);
 
     const accountStats = accts.map((acct) => {
       const acctPeriodNotes = periodNotes.filter((n) => n.accountId === acct.id);
@@ -167,10 +188,16 @@ export const dashboardRouter = router({
 
   rankings: protectedProcedure
     .input(z.object({ period: dashboardPeriodSchema, accountIds: z.array(z.number()).optional() }))
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       const since = getPeriodStart(input.period);
+      const accessibleIds = await getAccessibleAccountIds(ctx.user);
+      if (accessibleIds.length === 0) return { top5: [], byTeacher: [] };
+      const requestedIds = input.accountIds?.length ? input.accountIds : accessibleIds;
+      if (requestedIds.some((id) => !accessibleIds.includes(id))) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "无权查看所选账号" });
+      }
 
-      const allNotes = await fetchAllNotesWithScores(since, input.accountIds);
+      const allNotes = await fetchAllNotesWithScores(since, requestedIds);
       const sorted = [...allNotes].sort((a, b) => b.score - a.score);
       const top5 = sorted.slice(0, 5);
 

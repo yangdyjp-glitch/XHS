@@ -4,17 +4,64 @@ import { useAuth } from "../hooks/useAuth.js";
 import { USER_ROLE } from "../../../shared/enums.js";
 import Dropdown from "../components/ui/Dropdown.js";
 
+type UserRole = "teacher" | "leader" | "observer";
+
 type EditForm = {
   id: number;
   name: string;
   email: string;
-  role: "teacher" | "leader";
+  role: UserRole;
   isActive: boolean;
+  accountIds: number[];
 };
+
+function AccountAssignmentPicker({
+  accounts,
+  selected,
+  onChange,
+  disabled,
+}: {
+  accounts: { id: number; accountName: string; mainColor: string | null }[];
+  selected: number[];
+  onChange: (accountIds: number[]) => void;
+  disabled?: boolean;
+}) {
+  const toggle = (accountId: number) => {
+    onChange(
+      selected.includes(accountId)
+        ? selected.filter((id) => id !== accountId)
+        : [...selected, accountId],
+    );
+  };
+
+  return (
+    <div className="md:col-span-2">
+      <label className="eyebrow block mb-1.5">可查看账号</label>
+      <div className="border border-hairline bg-[#F0F4FA] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {accounts.map((account) => (
+          <label key={account.id} className="flex items-center gap-2 text-sm text-ink cursor-pointer">
+            <input
+              type="checkbox"
+              checked={selected.includes(account.id)}
+              onChange={() => toggle(account.id)}
+              disabled={disabled}
+              className="accent-accent"
+            />
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: account.mainColor || "#CBD5E1" }} />
+            <span className="truncate">{account.accountName}</span>
+          </label>
+        ))}
+        {accounts.length === 0 && <p className="text-sm text-muted">暂无可分配的启用账号</p>}
+      </div>
+      <p className="text-xs text-muted mt-1.5">观察者只能查看这里勾选账号的发布日历、数据情况和矩阵总览。</p>
+    </div>
+  );
+}
 
 export default function UsersPage() {
   const { user: currentUser } = useAuth();
   const { data: usersList, refetch } = trpc.auth.listUsers.useQuery();
+  const accountsQuery = trpc.account.listActive.useQuery();
   const impersonate = trpc.auth.impersonate.useMutation({
     onSuccess: () => window.location.assign("/"),
     onError: (e) => window.alert(e.message || "代理登录失败"),
@@ -23,7 +70,7 @@ export default function UsersPage() {
     onSuccess: () => {
       refetch();
       setShowForm(false);
-      setForm({ name: "", email: "", role: "teacher", initialPassword: "" });
+      setForm({ name: "", email: "", role: "teacher", initialPassword: "", accountIds: [] });
     },
   });
   const updateUser = trpc.auth.updateUser.useMutation({
@@ -37,8 +84,9 @@ export default function UsersPage() {
   const [form, setForm] = useState({
     name: "",
     email: "",
-    role: "teacher" as "teacher" | "leader",
+    role: "teacher" as UserRole,
     initialPassword: "",
+    accountIds: [] as number[],
   });
 
   const handleCreate = (e: React.FormEvent) => {
@@ -54,6 +102,7 @@ export default function UsersPage() {
       email: u.email,
       role: u.role as EditForm["role"],
       isActive: u.isActive,
+      accountIds: u.accountIds,
     });
   };
 
@@ -138,7 +187,7 @@ export default function UsersPage() {
               <label className="eyebrow block mb-1.5">角色</label>
               <Dropdown
                 value={form.role}
-                onChange={(v) => setForm({ ...form, role: v as any })}
+                onChange={(v) => setForm({ ...form, role: v as UserRole, accountIds: v === "observer" ? form.accountIds : [] })}
                 options={Object.entries(USER_ROLE).map(([k, v]) => ({ value: k, label: v }))}
                 disabled={createUser.isPending}
               />
@@ -155,6 +204,14 @@ export default function UsersPage() {
                 disabled={createUser.isPending}
               />
             </div>
+            {form.role === "observer" && (
+              <AccountAssignmentPicker
+                accounts={accountsQuery.data ?? []}
+                selected={form.accountIds}
+                onChange={(accountIds) => setForm({ ...form, accountIds })}
+                disabled={createUser.isPending}
+              />
+            )}
           </div>
           {createUser.isError && (
             <p className="text-sm text-[#991B1B]">{createUser.error?.message || "创建失败"}</p>
@@ -197,7 +254,7 @@ export default function UsersPage() {
               <label className="eyebrow block mb-1.5">角色</label>
               <Dropdown
                 value={editing.role}
-                onChange={(v) => setEditing({ ...editing, role: v as EditForm["role"] })}
+                onChange={(v) => setEditing({ ...editing, role: v as EditForm["role"], accountIds: v === "observer" ? editing.accountIds : [] })}
                 options={Object.entries(USER_ROLE).map(([k, v]) => ({ value: k, label: v }))}
                 disabled={updateUser.isPending}
               />
@@ -214,6 +271,14 @@ export default function UsersPage() {
                 disabled={updateUser.isPending}
               />
             </div>
+            {editing.role === "observer" && (
+              <AccountAssignmentPicker
+                accounts={accountsQuery.data ?? []}
+                selected={editing.accountIds}
+                onChange={(accountIds) => setEditing({ ...editing, accountIds })}
+                disabled={updateUser.isPending}
+              />
+            )}
           </div>
           {updateUser.isError && (
             <p className="text-sm text-[#991B1B]">{updateUser.error?.message || "保存失败"}</p>
@@ -234,6 +299,7 @@ export default function UsersPage() {
               <th className="px-4 py-3 text-left eyebrow">姓名</th>
               <th className="px-4 py-3 text-left eyebrow">用户名</th>
               <th className="px-4 py-3 text-left eyebrow">角色</th>
+              <th className="px-4 py-3 text-left eyebrow">可查看账号</th>
               <th className="px-4 py-3 text-left eyebrow">状态</th>
               <th className="px-4 py-3 text-left eyebrow">最近登录</th>
               <th className="px-4 py-3 text-right eyebrow">操作</th>
@@ -248,6 +314,14 @@ export default function UsersPage() {
                   <span className="status-pill bg-[#DBEAFE] text-accent">
                     {USER_ROLE[u.role as keyof typeof USER_ROLE] || u.role}
                   </span>
+                </td>
+                <td className="px-4 py-3 text-xs text-ink-soft max-w-[240px]">
+                  {u.role === "observer"
+                    ? (u.accountIds
+                        .map((id) => accountsQuery.data?.find((account) => account.id === id)?.accountName)
+                        .filter(Boolean)
+                        .join("、") || "未分配")
+                    : "—"}
                 </td>
                 <td className="px-4 py-3">
                   <span className={`status-pill ${u.isActive ? "status-ok" : "bg-[#FEE2E2] text-[#991B1B]"}`}>
@@ -294,7 +368,7 @@ export default function UsersPage() {
             ))}
             {(!usersList || usersList.length === 0) && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-muted font-serif italic">
+                <td colSpan={7} className="px-4 py-10 text-center text-muted font-serif italic">
                   暂无用户
                 </td>
               </tr>

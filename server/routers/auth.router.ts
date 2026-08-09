@@ -10,7 +10,7 @@ import {
   clearTokenCookie,
 } from "../_core/auth.js";
 import { db } from "../db.js";
-import { users, accounts, topics, notes, comments, calendarEvents, metricSnapshots, aiAnalysisResults, notifications, impersonationLogs } from "../../drizzle/schema.js";
+import { users, accounts, topics, notes, comments, calendarEvents, metricSnapshots, aiAnalysisResults, notifications, impersonationLogs, observerAccountAssignments } from "../../drizzle/schema.js";
 
 export const authRouter = router({
   login: publicProcedure
@@ -211,9 +211,10 @@ export const authRouter = router({
       z.object({
         email: z.string().min(1),
         name: z.string().min(1),
-        role: z.enum(["teacher", "leader"]),
+        role: z.enum(["teacher", "leader", "observer"]),
         initialPassword: z.string().min(6),
         mainDirections: z.array(z.string()).optional(),
+        accountIds: z.array(z.number()).optional(),
       })
     )
     .mutation(async ({ input }) => {
@@ -228,28 +229,37 @@ export const authRouter = router({
       }
 
       const passwordHash = await hashPassword(input.initialPassword);
-      const [newUser] = await db
-        .insert(users)
-        .values({
-          email: input.email,
-          name: input.name,
-          role: input.role,
-          passwordHash,
-          mainDirections: input.mainDirections || [],
-          mustChangePassword: true,
-        })
-        .returning();
+      return db.transaction(async (tx) => {
+        const [newUser] = await tx
+          .insert(users)
+          .values({
+            email: input.email,
+            name: input.name,
+            role: input.role,
+            passwordHash,
+            mainDirections: input.mainDirections || [],
+            mustChangePassword: true,
+          })
+          .returning();
 
-      return {
-        id: newUser.id,
-        name: newUser.name,
-        email: newUser.email,
-        role: newUser.role,
-      };
+        const accountIds = [...new Set(input.accountIds ?? [])];
+        if (input.role === "observer" && accountIds.length > 0) {
+          await tx.insert(observerAccountAssignments).values(
+            accountIds.map((accountId) => ({ userId: newUser.id, accountId })),
+          );
+        }
+
+        return {
+          id: newUser.id,
+          name: newUser.name,
+          email: newUser.email,
+          role: newUser.role,
+        };
+      });
     }),
 
-  listUsers: protectedProcedure.query(async () => {
-    return db
+  listUsers: leaderProcedure.query(async () => {
+    const userRows = await db
       .select({
         id: users.id,
         name: users.name,
@@ -262,6 +272,19 @@ export const authRouter = router({
       })
       .from(users)
       .orderBy(users.createdAt);
+    const assignments = await db
+      .select({ userId: observerAccountAssignments.userId, accountId: observerAccountAssignments.accountId })
+      .from(observerAccountAssignments);
+    const assignmentsByUser = new Map<number, number[]>();
+    for (const assignment of assignments) {
+      const accountIds = assignmentsByUser.get(assignment.userId) ?? [];
+      accountIds.push(assignment.accountId);
+      assignmentsByUser.set(assignment.userId, accountIds);
+    }
+    return userRows.map((user) => ({
+      ...user,
+      accountIds: assignmentsByUser.get(user.id) ?? [],
+    }));
   }),
 
   updateUser: leaderProcedure
@@ -270,17 +293,39 @@ export const authRouter = router({
         id: z.number(),
         name: z.string().min(1).optional(),
         email: z.string().min(1).optional(),
-        role: z.enum(["teacher", "leader"]).optional(),
+        role: z.enum(["teacher", "leader", "observer"]).optional(),
         mainDirections: z.array(z.string()).optional(),
         isActive: z.boolean().optional(),
+        accountIds: z.array(z.number()).optional(),
       })
     )
     .mutation(async ({ input }) => {
-      const { id, ...updates } = input;
-      await db
-        .update(users)
-        .set({ ...updates, updatedAt: new Date() })
-        .where(eq(users.id, id));
+      const { id, accountIds, ...updates } = input;
+      await db.transaction(async (tx) => {
+        const [current] = await tx
+          .select({ role: users.role })
+          .from(users)
+          .where(eq(users.id, id))
+          .limit(1);
+        if (!current) throw new Error("用户不存在");
+        await tx
+          .update(users)
+          .set({ ...updates, updatedAt: new Date() })
+          .where(eq(users.id, id));
+
+        if (accountIds !== undefined || input.role !== undefined) {
+          await tx
+            .delete(observerAccountAssignments)
+            .where(eq(observerAccountAssignments.userId, id));
+          const uniqueAccountIds = [...new Set(accountIds ?? [])];
+          const nextRole = input.role ?? current.role;
+          if (nextRole === "observer" && uniqueAccountIds.length > 0) {
+            await tx.insert(observerAccountAssignments).values(
+              uniqueAccountIds.map((accountId) => ({ userId: id, accountId })),
+            );
+          }
+        }
+      });
       return { success: true };
     }),
 

@@ -1,39 +1,21 @@
 import { z } from "zod";
 import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { leaderProcedure, protectedProcedure, router } from "../_core/trpc.js";
+import { protectedProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
 import { accounts, metricSnapshots, notes, topics, users } from "../../drizzle/schema.js";
 import { SNAPSHOT_DAYS } from "../../shared/enums.js";
 import { extractNoteUrl, extractXhsNoteId, isSupportedXhsNoteUrl } from "../../shared/url.js";
 import { toShanghaiDateKey } from "../../shared/xhsSync.js";
+import { getAccessibleAccountIds } from "../accountAccess.js";
 
 type CurrentUser = { id: number; role: string };
 
 async function assertAccountAccess(user: CurrentUser, accountId: number) {
-  const conditions = [eq(accounts.id, accountId), eq(accounts.status, "active")];
-  if (user.role !== "leader") conditions.push(eq(accounts.ownerId, user.id));
-  const [account] = await db
-    .select({ id: accounts.id })
-    .from(accounts)
-    .where(and(...conditions))
-    .limit(1);
-  if (!account) throw new TRPCError({ code: "FORBIDDEN", message: "无权操作该账号" });
-}
-
-async function getAccessibleAccountIds(user: CurrentUser): Promise<number[]> {
-  if (user.role === "leader") {
-    return (await db
-      .select({ id: accounts.id })
-      .from(accounts)
-      .where(eq(accounts.status, "active")))
-      .map((account) => account.id);
+  const accessibleIds = await getAccessibleAccountIds(user);
+  if (!accessibleIds.includes(accountId)) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "无权操作该账号" });
   }
-  return (await db
-    .select({ id: accounts.id })
-    .from(accounts)
-    .where(and(eq(accounts.ownerId, user.id), eq(accounts.status, "active"))))
-    .map((account) => account.id);
 }
 
 async function assertNoteAccess(user: CurrentUser, noteId: number) {
@@ -131,6 +113,10 @@ export const noteRouter = router({
         throw new TRPCError({ code: "FORBIDDEN", message: "无权查看该账号" });
       }
       const ids = input?.accountId ? [input.accountId] : accessibleIds;
+      const conditions = [inArray(notes.accountId, ids)];
+      if (ctx.user.role === "observer") {
+        conditions.push(eq(notes.status, "live"), isNotNull(notes.publishedAt));
+      }
       const noteRows = await db
         .select({
           id: notes.id,
@@ -153,7 +139,7 @@ export const noteRouter = router({
         .from(notes)
         .leftJoin(accounts, eq(notes.accountId, accounts.id))
         .leftJoin(users, eq(notes.registeredBy, users.id))
-        .where(inArray(notes.accountId, ids))
+        .where(and(...conditions))
         .orderBy(desc(notes.publishedAt), desc(notes.createdAt));
 
       if (noteRows.length === 0) return [];
@@ -417,12 +403,24 @@ export const noteRouter = router({
       return { success: true };
     }),
 
-  listWithMetrics: leaderProcedure
+  listWithMetrics: protectedProcedure
     .input(z.object({ accountId: z.number().optional(), accountIds: z.array(z.number()).optional() }).optional())
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
+      if (ctx.user.role !== "leader" && ctx.user.role !== "observer") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "无权查看数据情况" });
+      }
+      const accessibleIds = await getAccessibleAccountIds(ctx.user);
+      if (accessibleIds.length === 0) return [];
+      const requestedIds = input?.accountIds?.length
+        ? input.accountIds
+        : input?.accountId
+          ? [input.accountId]
+          : accessibleIds;
+      if (requestedIds.some((id) => !accessibleIds.includes(id))) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "无权查看所选账号" });
+      }
       const conditions = [eq(notes.status, "live"), isNotNull(notes.publishedAt), eq(accounts.status, "active")];
-      if (input?.accountIds?.length) conditions.push(inArray(notes.accountId, input.accountIds));
-      else if (input?.accountId) conditions.push(eq(notes.accountId, input.accountId));
+      conditions.push(inArray(notes.accountId, requestedIds));
       const noteRows = await db
         .select({
           id: notes.id,

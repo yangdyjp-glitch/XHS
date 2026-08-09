@@ -1,8 +1,20 @@
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { protectedProcedure, leaderProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
 import { accounts, users, topics, notes } from "../../drizzle/schema.js";
+import { getAccessibleAccountIds } from "../accountAccess.js";
+
+async function assertAssignableOwner(ownerId: number) {
+  const [owner] = await db
+    .select({ role: users.role, isActive: users.isActive })
+    .from(users)
+    .where(eq(users.id, ownerId))
+    .limit(1);
+  if (!owner || !owner.isActive || owner.role === "observer") {
+    throw new Error("账号负责人必须是启用中的老师或负责人");
+  }
+}
 
 export const accountRouter = router({
   // Returns accounts owned by the current user (for teacher account selection)
@@ -22,8 +34,8 @@ export const accountRouter = router({
 
   // Business selectors only expose active accounts. Paused/archived accounts remain in `list` for administration.
   listActive: protectedProcedure.query(async ({ ctx }) => {
-    const conditions = [eq(accounts.status, "active")];
-    if (ctx.user.role !== "leader") conditions.push(eq(accounts.ownerId, ctx.user.id));
+    const accessibleIds = await getAccessibleAccountIds(ctx.user);
+    if (accessibleIds.length === 0) return [];
     return db
       .select({
         id: accounts.id,
@@ -39,11 +51,11 @@ export const accountRouter = router({
       })
       .from(accounts)
       .leftJoin(users, eq(accounts.ownerId, users.id))
-      .where(and(...conditions))
+      .where(and(eq(accounts.status, "active"), inArray(accounts.id, accessibleIds)))
       .orderBy(accounts.createdAt);
   }),
 
-  list: protectedProcedure.query(async () => {
+  list: leaderProcedure.query(async () => {
     return db
       .select({
         id: accounts.id,
@@ -74,6 +86,7 @@ export const accountRouter = router({
       })
     )
     .mutation(async ({ input }) => {
+      await assertAssignableOwner(input.ownerId);
       const [account] = await db.insert(accounts).values(input).returning();
       return account;
     }),
@@ -93,6 +106,7 @@ export const accountRouter = router({
     )
     .mutation(async ({ input }) => {
       const { id, ...updates } = input;
+      if (updates.ownerId !== undefined) await assertAssignableOwner(updates.ownerId);
       await db
         .update(accounts)
         .set({ ...updates, updatedAt: new Date() })
