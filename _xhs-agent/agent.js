@@ -5,6 +5,8 @@ const os = require("os");
 const path = require("path");
 
 const PORT = 19527;
+const AGENT_VERSION = "2.4";
+const OPENCLI_DAEMON_STATUS_URL = "http://127.0.0.1:19825/status";
 const ALLOWED_ORIGINS = [
   "https://ty-xhs.up.railway.app",
   "http://localhost:3000",
@@ -182,8 +184,11 @@ function shortError(error) {
   return String(error?.message || error || "unknown error").replace(/\s+/g, " ").slice(0, 280);
 }
 
-async function getBrowserProfiles() {
-  const loadStatus = () => fetch("http://127.0.0.1:19825/status", { signal: AbortSignal.timeout(5000) });
+async function getBrowserProfiles(statusUrl = OPENCLI_DAEMON_STATUS_URL) {
+  const loadStatus = () => fetch(statusUrl, {
+    headers: { "X-OpenCLI": "1" },
+    signal: AbortSignal.timeout(5000),
+  });
   let response;
   try {
     response = await loadStatus();
@@ -193,16 +198,32 @@ async function getBrowserProfiles() {
     try { runOpencli(["xiaohongshu", "creator-profile", "-f", "json"], 15000); } catch { /* profile discovery still works after command failure */ }
     response = await loadStatus();
   }
-  if (!response.ok) throw new Error(`OpenCLI daemon status returned ${response.status}`);
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`OpenCLI daemon status returned ${response.status}${detail ? `: ${detail}` : ""}`);
+  }
   const status = await response.json();
-  return Array.isArray(status?.profiles)
-    ? status.profiles
-      .filter((profile) => typeof profile?.contextId === "string" && profile.contextId.trim())
-      .map((profile) => ({
-        contextId: profile.contextId.trim(),
-        extensionVersion: profile.extensionVersion || null,
-      }))
-    : [];
+  const profiles = Array.isArray(status?.profiles) ? status.profiles : [];
+  const normalizedProfiles = profiles
+    .filter((profile) => profile?.extensionConnected !== false && typeof profile?.contextId === "string" && profile.contextId.trim())
+    .map((profile) => ({
+      contextId: profile.contextId.trim(),
+      extensionVersion: profile.extensionVersion || null,
+    }));
+
+  // Older OpenCLI daemons expose the only connected profile at the top level.
+  if (
+    normalizedProfiles.length === 0
+    && status?.extensionConnected === true
+    && typeof status?.contextId === "string"
+    && status.contextId.trim()
+  ) {
+    normalizedProfiles.push({
+      contextId: status.contextId.trim(),
+      extensionVersion: status.extensionVersion || null,
+    });
+  }
+  return normalizedProfiles;
 }
 
 function findFirstImage(dir) {
@@ -262,7 +283,7 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && req.url === "/health") {
     res.writeHead(200, headers);
-    res.end(JSON.stringify({ status: "ok", version: "2.3" }));
+    res.end(JSON.stringify({ status: "ok", version: AGENT_VERSION }));
     return;
   }
 

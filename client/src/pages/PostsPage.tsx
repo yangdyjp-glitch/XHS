@@ -7,7 +7,7 @@ import { SNAPSHOT_DAYS } from "@shared/enums.js";
 import { computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, parseXhsMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
 
 const AGENT_URL = "http://127.0.0.1:19527";
-const MIN_AGENT_VERSION = "2.3";
+const MIN_AGENT_VERSION = "2.4";
 
 type AgentStatus = "checking" | "online" | "offline" | "outdated";
 type SyncProgress = { id: number; title: string; status: "running" | "done" | "error"; message: string };
@@ -56,6 +56,7 @@ export default function PostsPage() {
   const [xhsAccount, setXhsAccount] = useState<string>("");
   const [browserProfiles, setBrowserProfiles] = useState<BrowserProfile[]>([]);
   const [selectedProfile, setSelectedProfile] = useState("");
+  const [profileError, setProfileError] = useState("");
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState<SyncProgress[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -98,6 +99,7 @@ export default function PostsPage() {
     setXhsAccount("");
     setBrowserProfiles([]);
     setSelectedProfile("");
+    setProfileError("");
     try {
       const health = await fetch(`${AGENT_URL}/health`, { signal: AbortSignal.timeout(3_000) });
       if (!health.ok) throw new Error("代理未响应");
@@ -110,8 +112,14 @@ export default function PostsPage() {
       try {
         const response = await fetch(`${AGENT_URL}/profiles`, { signal: AbortSignal.timeout(6_000) });
         const result = await response.json();
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || `OpenCLI 检测失败（HTTP ${response.status}）`);
+        }
         const profiles = result.ok && Array.isArray(result.profiles) ? result.profiles as BrowserProfile[] : [];
         setBrowserProfiles(profiles);
+        if (profiles.length === 0) {
+          setProfileError("OpenCLI daemon 已启动，但没有已连接的浏览器资料。请确认扩展显示 Connected to daemon。");
+        }
         const savedProfile = localStorage.getItem("xhs-browser-profile") || "";
         const profile = profiles.some((item) => item.contextId === savedProfile)
           ? savedProfile
@@ -120,8 +128,9 @@ export default function PostsPage() {
           : "";
         setSelectedProfile(profile);
         if (profile) await checkWhoami(profile);
-      } catch {
+      } catch (error: any) {
         setBrowserProfiles([]);
+        setProfileError(error?.message || "无法读取 OpenCLI 浏览器连接状态。");
       }
     } catch {
       setAgentStatus("offline");
@@ -336,7 +345,9 @@ export default function PostsPage() {
             <span>{agentStatus === "online" ? "本地代理已连接" : agentStatus === "offline" ? "本地代理未运行" : agentStatus === "outdated" ? "本地代理需要更新" : "正在检测本地代理"}</span>
           </div>
           {agentStatus === "outdated" && <p className="text-xs text-[#92400E]">请替换为最新版 _xhs-agent 文件并重启电脑（要求版本 {MIN_AGENT_VERSION} 以上）。</p>}
-          {agentStatus === "online" && browserProfiles.length === 0 && <p className="text-xs text-[#991B1B]">未检测到 OpenCLI 浏览器扩展，请确认扩展已启用。</p>}
+          {agentStatus === "online" && browserProfiles.length === 0 && (
+            <p className="text-xs text-[#991B1B]">{profileError || "未检测到 OpenCLI 浏览器扩展，请确认扩展已启用。"}</p>
+          )}
           {browserProfiles.length > 1 && (
             <Dropdown
               value={selectedProfile}
