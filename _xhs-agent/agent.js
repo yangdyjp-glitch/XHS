@@ -120,19 +120,25 @@ function readBody(req) {
   });
 }
 
-function runOpencli(args, timeout = 60000) {
+function runOpencli(args, timeout = 60000, profile) {
   const useNodeEntry = os.platform() === "win32" && fs.existsSync(OPENCLI_JS);
+  const profileName = String(profile || "").trim();
   return execFileSync(useNodeEntry ? process.execPath : OPENCLI, useNodeEntry ? [OPENCLI_JS, ...args] : args, {
     encoding: "utf-8",
     timeout,
     stdio: ["pipe", "pipe", "pipe"],
     shell: os.platform() === "win32" && !useNodeEntry,
+    env: profileName ? { ...process.env, OPENCLI_PROFILE: profileName } : process.env,
   });
 }
 
-function addProfile(args, profile) {
-  if (profile) args.push("--profile", String(profile));
-  return args;
+function resolveNoteId(noteId, noteUrl) {
+  const direct = String(noteId || "").trim().toLowerCase();
+  if (/^[a-f0-9]{24}$/.test(direct)) return direct;
+  const match = String(noteUrl || "").match(
+    /\/(?:explore|note|search_result|discovery\/item)\/([a-f0-9]{24})(?:[/?#]|$)|\/user\/profile\/[^/?#]+\/([a-f0-9]{24})(?:[/?#]|$)|[?&]noteId=([a-f0-9]{24})(?:[&#]|$)/i,
+  );
+  return String(match?.[1] || match?.[2] || match?.[3] || "").toLowerCase() || null;
 }
 
 function getNoteHost(noteUrl) {
@@ -251,7 +257,7 @@ function readCover(noteUrl, noteId, profile) {
   const outputDir = path.join(os.tmpdir(), `xhs-cover-${process.pid}-${Date.now()}`);
   try {
     fs.mkdirSync(outputDir, { recursive: true });
-    runOpencli(addProfile([adapter, "download", noteUrl, "--output", outputDir, "-f", "json"], profile), 120000);
+    runOpencli([adapter, "download", noteUrl, "--output", outputDir, "-f", "json"], 120000, profile);
     const imagePath = findFirstImage(outputDir);
     if (!imagePath) return null;
     const buffer = fs.readFileSync(imagePath);
@@ -305,9 +311,9 @@ const server = http.createServer(async (req, res) => {
       const profile = requestUrl.searchParams.get("profile") || undefined;
       let raw;
       try {
-        raw = runOpencli(addProfile(["xiaohongshu", "whoami", "-f", "json"], profile));
+        raw = runOpencli(["xiaohongshu", "whoami", "-f", "json"], 60000, profile);
       } catch {
-        raw = runOpencli(addProfile(["xiaohongshu", "creator-profile", "-f", "json"], profile));
+        raw = runOpencli(["xiaohongshu", "creator-profile", "-f", "json"], 60000, profile);
       }
       const data = JSON.parse(raw);
       res.writeHead(200, headers);
@@ -322,14 +328,10 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && req.url === "/fetch") {
     try {
       const body = await readBody(req);
-      if (!body.noteId) {
+      const noteId = resolveNoteId(body.noteId, body.noteUrl);
+      if (!noteId) {
         res.writeHead(400, headers);
-        res.end(JSON.stringify({ error: "noteId is required" }));
-        return;
-      }
-      if (!/^[a-f0-9]{24}$/i.test(String(body.noteId))) {
-        res.writeHead(400, headers);
-        res.end(JSON.stringify({ error: "noteId must be a 24-character Xiaohongshu ID" }));
+        res.end(JSON.stringify({ error: "无法从帖子链接识别 24 位笔记 ID，请重新登记完整的小红书链接" }));
         return;
       }
       let data;
@@ -337,32 +339,34 @@ const server = http.createServer(async (req, res) => {
       let metricsAvailable = true;
       let warning = null;
       try {
-        const raw = runOpencli(addProfile(
-          ["xiaohongshu", "creator-note-detail", String(body.noteId), "-f", "json"],
+        const raw = runOpencli(
+          ["xiaohongshu", "creator-note-detail", noteId, "-f", "json"],
+          60000,
           body.profile,
-        ));
+        );
         data = parseRows(raw);
         if (data.length === 0) throw new Error("Xiaohongshu creator backend returned no detail rows");
       } catch (creatorError) {
         if (!isRednoteUrl(body.noteUrl)) throw creatorError;
         metricsAvailable = false;
         try {
-          const raw = runOpencli(addProfile(
+          const raw = runOpencli(
             ["rednote", "note", String(body.noteUrl), "-f", "json"],
+            120000,
             body.profile,
-          ), 120000);
+          );
           const publicRows = parseRows(raw);
           if (publicRows.length === 0) throw new Error("RedNote public page returned no rows");
-          data = publicRednoteRowsToDetail(publicRows, body.noteId, body.fallbackTitle);
+          data = publicRednoteRowsToDetail(publicRows, noteId, body.fallbackTitle);
           source = "rednote-public";
           warning = "已读取 RedNote 公开资料；创作后台指标不可用，请在“数据录入”中手工填写 T+N 数据。";
         } catch (publicError) {
-          data = publicRednoteRowsToDetail([], body.noteId, body.fallbackTitle);
+          data = publicRednoteRowsToDetail([], noteId, body.fallbackTitle);
           source = "rednote-id";
           warning = `RedNote 页面未返回完整资料，已按帖子 ID 识别发布时间；请手工录入 T+N 数据。后台：${shortError(creatorError)}；公开页：${shortError(publicError)}`;
         }
       }
-      const cover = body.includeCover ? readCover(body.noteUrl, body.noteId, body.profile) : null;
+      const cover = body.includeCover ? readCover(body.noteUrl, noteId, body.profile) : null;
       res.writeHead(200, headers);
       res.end(JSON.stringify({ ok: true, data, cover, source, metricsAvailable, warning }));
     } catch (err) {
@@ -383,4 +387,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { getNoteHost, isRednoteUrl, publishedAtFromNoteId, publicRednoteRowsToDetail, getBrowserProfiles };
+module.exports = { getNoteHost, isRednoteUrl, publishedAtFromNoteId, publicRednoteRowsToDetail, getBrowserProfiles, resolveNoteId };

@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const test = require("node:test");
 
-const { getBrowserProfiles } = require("./agent.js");
+const { getBrowserProfiles, resolveNoteId } = require("./agent.js");
 
 async function withStatusServer(status, run) {
   let receivedHeader = "";
@@ -44,4 +44,12 @@ test("supports daemons that expose one profile at the top level", async () => {
     const profiles = await getBrowserProfiles(statusUrl);
     assert.deepEqual(profiles, [{ contextId: "work", extensionVersion: "1.0.18" }]);
   });
+});
+
+test("resolves missing note IDs from Xiaohongshu and RedNote URLs", () => {
+  const noteId = "6a2962e9000000000e021801";
+  assert.equal(resolveNoteId(null, `https://www.xiaohongshu.com/explore/${noteId}`), noteId);
+  assert.equal(resolveNoteId(undefined, `https://www.rednote.com/explore/${noteId}?xsec_token=abc`), noteId);
+  assert.equal(resolveNoteId(noteId.toUpperCase(), ""), noteId);
+  assert.equal(resolveNoteId(null, "https://www.xiaohongshu.com/explore/not-an-id"), null);
 });

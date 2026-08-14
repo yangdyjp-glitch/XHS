@@ -179,6 +179,19 @@ export const noteRouter = router({
         ));
       if (noteRows.length === 0) return [];
 
+      // Repair legacy rows created before external_note_id was stored. The local agent also
+      // resolves the ID from the URL, but persisting it here keeps subsequent syncs consistent.
+      for (const note of noteRows) {
+        if (note.externalNoteId) continue;
+        const externalNoteId = extractXhsNoteId(note.xhsNoteUrl);
+        if (!externalNoteId) continue;
+        note.externalNoteId = externalNoteId;
+        await db
+          .update(notes)
+          .set({ externalNoteId })
+          .where(eq(notes.id, note.id));
+      }
+
       const recorded = await db
         .select({ noteId: metricSnapshots.noteId, day: metricSnapshots.daysSincePublish })
         .from(metricSnapshots)

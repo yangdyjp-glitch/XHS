@@ -1,7 +1,7 @@
 小红书数据抓取报错处理说明（员工版）
 
 适用情况：
-点击“保存并自动同步”或“同步到期数据”后，提示 Browser Bridge、Multiple profiles、EMPTY_RESULT 或没有抓到数据。
+点击“保存并自动同步”或“同步到期数据”后，提示 Browser Bridge、Multiple profiles、EMPTY_RESULT、unknown option '--profile'、noteId is required 或没有抓到数据。
 
 一、先检查 Chrome
 
