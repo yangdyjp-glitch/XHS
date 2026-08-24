@@ -92,7 +92,7 @@ export default function CalendarPage() {
                     <div className="space-y-1">
                       {posts.map((post) => (
                         <NoteLink key={post.id} raw={post.xhsNoteUrl} className="block rounded-sm bg-[#DBEAFE] px-1.5 py-1 hover:bg-[#BFDBFE]">
-                          <div className="text-[11px] font-medium text-ink line-clamp-2">{post.finalTitle}</div>
+                          <div className="text-[11px] font-medium text-ink truncate">{post.finalTitle}</div>
                           <div className="text-[10px] text-muted truncate mt-0.5">{post.accountName}</div>
                         </NoteLink>
                       ))}
