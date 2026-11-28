@@ -12,6 +12,7 @@ import { createClient } from "@supabase/supabase-js";
 import ws from "ws";
 import { appRouter } from "./routers/index.js";
 import { createContext, verifyUploadAuth } from "./_core/trpc.js";
+import { tyaiMiddleware } from "./_core/tyai.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -36,12 +37,13 @@ if (SUPABASE_URL && SUPABASE_SERVICE_KEY) {
 app.use(compression());
 app.use(cors({ origin: true, credentials: true }));
 app.use(cookieParser());
+app.use(tyaiMiddleware);
 app.use(express.json());
 
 // File upload endpoint — Supabase Storage
 app.post("/api/upload", async (req, res) => {
   try {
-    const user = await verifyUploadAuth(req);
+    const user = await verifyUploadAuth(req,res);
     if (!user) {
       res.status(401).json({ error: "请先登录" });
       return;
@@ -134,18 +136,13 @@ app.get("/api/health", async (_req, res) => {
 // REST endpoints for external fetch script
 app.get("/api/metric/pending", async (req, res) => {
   try {
-    const { getTokenFromRequest, verifyToken } = await import("./_core/auth.js");
     const { db } = await import("./db.js");
     const { notes, accounts, metricSnapshots } = await import("../drizzle/schema.js");
     const { SNAPSHOT_DAYS } = await import("../shared/enums.js");
     const { eq, and, inArray, isNotNull } = await import("drizzle-orm");
-    const token = getTokenFromRequest(req);
-    if (!token) { res.status(401).json({ error: "Unauthorized" }); return; }
-    const payload = await verifyToken(token);
+    const payload = await verifyUploadAuth(req,res);
     if (!payload) { res.status(401).json({ error: "Invalid token" }); return; }
-    const { users } = await import("../drizzle/schema.js");
-    const [user] = await db.select().from(users).where(eq(users.id, payload.userId)).limit(1);
-    if (!user) { res.status(401).json({ error: "User not found" }); return; }
+    const user = {id:payload.userId,role:payload.role};
     if (user.role === "observer") { res.status(403).json({ error: "Observer access is read-only" }); return; }
 
     const conditions = [];
@@ -176,19 +173,16 @@ app.get("/api/metric/pending", async (req, res) => {
 
 app.post("/api/metric/upsert", async (req, res) => {
   try {
-    const { getTokenFromRequest, verifyToken } = await import("./_core/auth.js");
     const { db } = await import("./db.js");
     const { accounts, metricSnapshots, notes, users } = await import("../drizzle/schema.js");
     const { SNAPSHOT_DAYS } = await import("../shared/enums.js");
     const { toShanghaiDateKey } = await import("../shared/xhsSync.js");
     const { eq, and } = await import("drizzle-orm");
-    const token = getTokenFromRequest(req);
-    if (!token) { res.status(401).json({ error: "Unauthorized" }); return; }
-    const payload = await verifyToken(token);
+    const payload = await verifyUploadAuth(req,res);
     if (!payload) { res.status(401).json({ error: "Invalid token" }); return; }
     const input = req.body;
     if (!(SNAPSHOT_DAYS as readonly number[]).includes(input.daysSincePublish)) { res.status(400).json({ error: "Invalid daysSincePublish" }); return; }
-    const [currentUser] = await db.select({ role: users.role }).from(users).where(eq(users.id, payload.userId)).limit(1);
+    const currentUser = payload;
     if (!currentUser) { res.status(401).json({ error: "User no longer exists" }); return; }
     if (currentUser.role === "observer") { res.status(403).json({ error: "Observer access is read-only" }); return; }
     const [note] = await db.select({ publishedAt: notes.publishedAt, accountId: notes.accountId, accountStatus: accounts.status }).from(notes).leftJoin(accounts, eq(notes.accountId, accounts.id)).where(eq(notes.id, input.noteId)).limit(1);

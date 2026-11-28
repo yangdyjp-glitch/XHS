@@ -5,13 +5,28 @@ const os = require("os");
 const path = require("path");
 
 const PORT = 19527;
-const AGENT_VERSION = "2.4";
+const AGENT_VERSION = "2.5";
 const OPENCLI_DAEMON_STATUS_URL = "http://127.0.0.1:19825/status";
-const ALLOWED_ORIGINS = [
-  "https://ty-xhs.up.railway.app",
-  "http://localhost:3000",
-  "http://localhost:5173",
-];
+function allowedOrigins(portalAddress) {
+  const origins = new Set([
+    "https://ty-xhs.up.railway.app",
+    "https://tyai-production.up.railway.app",
+    "http://localhost:3000",
+    "http://localhost:5173",
+  ]);
+  if (!portalAddress) return origins;
+  let url;
+  try {
+    url = new URL(portalAddress);
+  } catch {
+    return origins;
+  }
+  if (url.username || url.password || url.search || url.hash) return origins;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol === "https:" || (local && url.protocol === "http:")) origins.add(url.origin);
+  return origins;
+}
+const ALLOWED_ORIGINS = allowedOrigins(process.env.COMPASS_TYAI_ORIGIN);
 
 const OPENCLI =
   os.platform() === "win32"
@@ -98,9 +113,9 @@ function normalizeOpencliError(err) {
 }
 
 function corsHeaders(origin) {
-  const allowed = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
   return {
-    "Access-Control-Allow-Origin": allowed,
+    ...(ALLOWED_ORIGINS.has(origin) && { "Access-Control-Allow-Origin": origin }),
+    "Vary": "Origin",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Allow-Private-Network": "true",
@@ -280,6 +295,11 @@ function readCover(noteUrl, noteId, profile) {
 
 const server = http.createServer(async (req, res) => {
   const headers = corsHeaders(req.headers.origin || "");
+  if (req.headers.origin && !ALLOWED_ORIGINS.has(req.headers.origin)) {
+    res.writeHead(403, headers);
+    res.end(JSON.stringify({ error: "当前网站没有连接本地采集助手的权限。" }));
+    return;
+  }
 
   if (req.method === "OPTIONS") {
     res.writeHead(204, headers);
@@ -387,4 +407,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { getNoteHost, isRednoteUrl, publishedAtFromNoteId, publicRednoteRowsToDetail, getBrowserProfiles, resolveNoteId };
+module.exports = { allowedOrigins, getNoteHost, isRednoteUrl, publishedAtFromNoteId, publicRednoteRowsToDetail, getBrowserProfiles, resolveNoteId };

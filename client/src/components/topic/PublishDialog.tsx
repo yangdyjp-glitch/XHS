@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { trpc } from "../../lib/trpc.js";
+import { fetchCompass } from "../../lib/module-path.js";
 import { isValidXhsNoteUrl, XHS_URL_HINT } from "@shared/enums.js";
 
 interface Props {
@@ -36,7 +37,7 @@ export default function PublishDialog({ topicId, topicTitle, mode = "publish", o
     setError("");
 
     try {
-      const res = await fetch("/api/upload", {
+      const res = await fetchCompass("/api/upload", {
         method: "POST",
         headers: { "Content-Type": file.type },
         credentials: "include",

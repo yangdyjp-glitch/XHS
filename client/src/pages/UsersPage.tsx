@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { trpc } from "../lib/trpc.js";
+import { compassPath, inPortal } from "../lib/module-path.js";
 import { useAuth } from "../hooks/useAuth.js";
 import { USER_ROLE } from "../../../shared/enums.js";
 import Dropdown from "../components/ui/Dropdown.js";
@@ -63,7 +64,7 @@ export default function UsersPage() {
   const { data: usersList, refetch } = trpc.auth.listUsers.useQuery();
   const accountsQuery = trpc.account.listActive.useQuery();
   const impersonate = trpc.auth.impersonate.useMutation({
-    onSuccess: () => window.location.assign("/"),
+    onSuccess: () => window.location.assign(compassPath("/")),
     onError: (e) => window.alert(e.message || "代理登录失败"),
   });
   const createUser = trpc.auth.createUser.useMutation({
@@ -109,7 +110,7 @@ export default function UsersPage() {
   const handleUpdate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || updateUser.isPending) return;
-    updateUser.mutate(editing);
+    updateUser.mutate(inPortal ? { id: editing.id, accountIds: editing.accountIds } : editing);
   };
 
   const handleDelete = (id: number, name: string) => {
@@ -147,18 +148,22 @@ export default function UsersPage() {
             <p className="eyebrow mb-1">ADMIN</p>
             <h1 className="editorial-heading text-[28px] leading-tight">用户管理</h1>
           </div>
-          <button
+          {inPortal ? (
+            <a href="/admin" className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft">
+              TYAI 账号与权限
+            </a>
+          ) : <button
             onClick={() => setShowForm(!showForm)}
             disabled={isBusy}
             className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft transition-colors disabled:opacity-50"
           >
             {showForm ? "取消" : "+ 创建用户"}
-          </button>
+          </button>}
         </div>
         <div className="h-[1.5px] bg-ink" />
       </div>
 
-      {showForm && (
+      {!inPortal && showForm && (
         <form onSubmit={handleCreate} className="card-surface p-5 mb-5 space-y-4">
           <p className="eyebrow mb-3">新建用户</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -227,8 +232,9 @@ export default function UsersPage() {
 
       {editing && (
         <form onSubmit={handleUpdate} className="card-surface p-5 mb-5 space-y-4">
-          <p className="eyebrow mb-3">编辑用户</p>
+          <p className="eyebrow mb-3">{inPortal ? `分配 ${editing.name} 可查看的小红书账号` : "编辑用户"}</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {!inPortal && <>
             <div>
               <label className="eyebrow block mb-1.5">姓名</label>
               <input
@@ -271,6 +277,7 @@ export default function UsersPage() {
                 disabled={updateUser.isPending}
               />
             </div>
+            </>}
             {editing.role === "observer" && (
               <AccountAssignmentPicker
                 accounts={accountsQuery.data ?? []}
@@ -342,13 +349,14 @@ export default function UsersPage() {
                       登录该账户
                     </button>
                   )}
-                  <button
+                  {(!inPortal || u.role === "observer") && <button
                     onClick={() => handleEdit(u)}
                     disabled={isBusy}
                     className="text-xs text-accent hover:text-accent-deep mr-3 disabled:opacity-50"
                   >
-                    编辑
-                  </button>
+                    {inPortal ? "分配账号" : "编辑"}
+                  </button>}
+                  {!inPortal && <>
                   <button
                     onClick={() => handleResetPassword(u.id, u.name)}
                     disabled={isBusy}
@@ -363,6 +371,7 @@ export default function UsersPage() {
                   >
                     删除
                   </button>
+                  </>}
                 </td>
               </tr>
             ))}

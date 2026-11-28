@@ -1,5 +1,6 @@
 import { useAuth } from "../hooks/useAuth.js";
 import { trpc } from "../lib/trpc.js";
+import { compassPath } from "../lib/module-path.js";
 
 /**
  * 负责人代理登录横幅。
@@ -8,7 +9,7 @@ import { trpc } from "../lib/trpc.js";
 export default function ImpersonationBanner() {
   const { user, impersonator } = useAuth();
   const stop = trpc.auth.stopImpersonating.useMutation({
-    onSuccess: () => window.location.assign("/"),
+    onSuccess: () => window.location.assign(compassPath("/")),
     onError: (e) => window.alert(e.message || "退出代理登录失败"),
   });
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { portalRequests } from "../_core/tyai.js";
 import { eq, desc } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { publicProcedure, protectedProcedure, leaderProcedure, router } from "../_core/trpc.js";
@@ -103,6 +104,7 @@ export const authRouter = router({
         email: target.email,
         role: target.role,
         impersonatorId: ctx.user.id,
+        tyaiSid: portalRequests.get(ctx.req)?.sid,
       });
       setTokenCookie(ctx.res, token);
 
@@ -141,7 +143,7 @@ export const authRouter = router({
       email: leader.email,
       role: leader.role,
     });
-    setTokenCookie(ctx.res, token);
+    if (portalRequests.has(ctx.req)) clearTokenCookie(ctx.res); else setTokenCookie(ctx.res, token);
 
     return {
       id: leader.id,
@@ -299,7 +301,8 @@ export const authRouter = router({
         accountIds: z.array(z.number()).optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input,ctx }) => {
+      if(portalRequests.has(ctx.req)&&[input.role,input.email,input.isActive,input.name].some(v=>v!==undefined))throw new Error("请在 TYAI 管理账号和角色");
       const { id, accountIds, ...updates } = input;
       await db.transaction(async (tx) => {
         const [current] = await tx

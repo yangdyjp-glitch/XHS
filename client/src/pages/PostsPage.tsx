@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { trpc } from "../lib/trpc.js";
+import { compassPath, fetchCompass, inPortal } from "../lib/module-path.js";
 import { useAuth } from "../hooks/useAuth.js";
 import Dropdown from "../components/ui/Dropdown.js";
 import NoteLink from "../components/ui/NoteLink.js";
 import { SNAPSHOT_DAYS } from "@shared/enums.js";
 import { computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, parseXhsMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
+import agentUpdateUrl from "../../../_xhs-agent/agent.js?url";
 
 const AGENT_URL = "http://127.0.0.1:19527";
 const MIN_AGENT_VERSION = "2.4";
@@ -34,7 +36,7 @@ async function uploadCover(cover?: { mimeType?: string; base64?: string } | null
   const binary = atob(cover.base64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  const response = await fetch("/api/upload", {
+  const response = await fetchCompass("/api/upload", {
     method: "POST",
     headers: { "Content-Type": cover.mimeType || "image/jpeg" },
     credentials: "include",
@@ -342,9 +344,14 @@ export default function PostsPage() {
           <p className="eyebrow">同步环境</p>
           <div className="flex items-center gap-2 text-sm">
             <span className={`w-2.5 h-2.5 rounded-full ${agentStatus === "online" ? "bg-[#22C55E]" : agentStatus === "offline" ? "bg-[#EF4444]" : "bg-[#F59E0B]"}`} />
-            <span>{agentStatus === "online" ? "本地代理已连接" : agentStatus === "offline" ? "本地代理未运行" : agentStatus === "outdated" ? "本地代理需要更新" : "正在检测本地代理"}</span>
+            <span>{agentStatus === "online" ? "本地代理已连接" : agentStatus === "offline" ? "未连接本地代理" : agentStatus === "outdated" ? "本地代理需要更新" : "正在检测本地代理"}</span>
           </div>
           {agentStatus === "outdated" && <p className="text-xs text-[#92400E]">请替换为最新版 _xhs-agent 文件并重启电脑（要求版本 {MIN_AGENT_VERSION} 以上）。</p>}
+          {inPortal && (agentStatus === "offline" || agentStatus === "outdated") && (
+            <p className="text-sm text-[#92400E]">
+              已安装助手的同事可<a href={agentUpdateUrl} download="agent.js" className="underline">下载新版 agent.js</a>，替换助手目录中的同名文件并重启助手。
+            </p>
+          )}
           {agentStatus === "online" && browserProfiles.length === 0 && (
             <p className="text-xs text-[#991B1B]">{profileError || "未检测到 OpenCLI 浏览器扩展，请确认扩展已启用。"}</p>
           )}
@@ -396,7 +403,7 @@ export default function PostsPage() {
               const recorded = new Set(post.metrics.map((metric) => metric.daysSincePublish));
               return (
                 <div key={post.id} className="card-surface p-4 flex gap-3">
-                  <img src={post.coverImage || "/cover-placeholder.png"} alt="" className="w-20 h-24 object-cover bg-paper-alt shrink-0" />
+                  <img src={post.coverImage || compassPath("/cover-placeholder.png")} alt="" className="w-20 h-24 object-cover bg-paper-alt shrink-0" />
                   <div className="min-w-0 flex-1">
                     <h3 className="text-sm font-medium text-ink line-clamp-2">{post.finalTitle}</h3>
                     <p className="mono-data text-muted mt-1">{post.publishedAt ? new Date(post.publishedAt).toLocaleString("zh-CN") : "等待同步真实发布时间"}</p>

@@ -2,6 +2,7 @@ import { useState, useEffect, lazy, Suspense, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch, useLocation } from "wouter";
 import { trpc, createTRPCClient } from "./lib/trpc.js";
+import { inPortal } from "./lib/module-path.js";
 import { useAuth } from "./hooks/useAuth.js";
 import AppShell from "./components/layout/AppShell.js";
 import ImpersonationBanner from "./components/ImpersonationBanner.js";
@@ -85,6 +86,17 @@ function AppRoutes() {
     );
   }
 
+  if (inPortal && (!user || user.mustChangePassword)) {
+    return (
+      <main className="min-h-screen bg-paper grid place-items-center px-4">
+        <section className="card-surface p-8 max-w-md">
+          <h1 className="editorial-heading text-3xl mb-4">矩阵罗盘</h1>
+          <p className="text-ink-soft mb-5">{user ? "请先在 TYAI 更新登录密码。" : "请在 TYAI 登录，并确认你的账号已获准使用矩阵罗盘。"}</p>
+          <a href={user ? "/account" : "/"} className="text-accent underline">{user ? "打开个人账号" : "返回 TYAI 工作台"}</a>
+        </section>
+      </main>
+    );
+  }
   if (!user) {
     return <LoginPage />;
   }

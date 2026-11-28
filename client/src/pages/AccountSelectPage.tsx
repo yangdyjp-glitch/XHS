@@ -1,15 +1,17 @@
+import { useCallback, useEffect } from "react";
 import { useLocation } from "wouter";
 import { trpc } from "../lib/trpc.js";
 import { useAuth } from "../hooks/useAuth.js";
+import { inPortal } from "../lib/module-path.js";
 
 export default function AccountSelectPage() {
   const { user, setSelectedAccountId, logout } = useAuth();
   const [, navigate] = useLocation();
 
-  const selectAccount = (id: number) => {
+  const selectAccount = useCallback((id: number) => {
     setSelectedAccountId(id);
-    navigate("/");
-  };
+    if (!inPortal) navigate("/");
+  }, [setSelectedAccountId, navigate]);
   const accountsQuery = trpc.account.listByOwner.useQuery(undefined, {
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -17,11 +19,11 @@ export default function AccountSelectPage() {
 
   const accounts = accountsQuery.data || [];
 
-  // Auto-select if only one account
-  if (accounts.length === 1 && !accountsQuery.isLoading) {
-    selectAccount(accounts[0].id);
-    return null;
-  }
+  const singleAccountId = accounts.length === 1 ? accounts[0].id : null;
+  useEffect(() => {
+    if (singleAccountId !== null) selectAccount(singleAccountId);
+  }, [singleAccountId, selectAccount]);
+  if (singleAccountId !== null) return null;
 
   return (
     <div className="min-h-screen bg-paper flex items-center justify-center px-4">
@@ -75,7 +77,8 @@ export default function AccountSelectPage() {
           )}
         </div>
 
-        <div className="text-center mt-4">
+        <div className="flex flex-wrap items-center justify-center gap-4 mt-4">
+          {inPortal && <a href="/" className="text-sm text-accent">返回 TYAI 工作台</a>}
           <button
             onClick={logout}
             className="text-sm text-muted hover:text-[#991B1B] transition-colors"

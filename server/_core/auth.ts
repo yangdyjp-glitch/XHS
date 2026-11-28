@@ -14,6 +14,7 @@ export interface JwtPayload {
   role: string;
   // 负责人代理登录（“登录为该用户”）时携带原负责人 id，用于显示横幅与一键返回
   impersonatorId?: number;
+  tyaiSid?: string;
 }
 
 export async function hashPassword(password: string): Promise<string> {

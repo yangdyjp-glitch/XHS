@@ -2,6 +2,7 @@ import { useLocation, Link } from "wouter";
 import { useAuth } from "../../hooks/useAuth.js";
 import { trpc } from "../../lib/trpc.js";
 import { cn } from "../../lib/utils.js";
+import { inPortal } from "../../lib/module-path.js";
 
 const NAV_COMMON = [
   { path: "/", label: "帖子管理", sub: "POSTS" },
@@ -176,6 +177,12 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
             </p>
           </div>
         </div>
+        {inPortal && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-2 text-sm text-[#CBD5E1]">
+            <a className="hover:text-white" href="/">返回 TYAI 工作台</a>
+            <a className="hover:text-white" href="/account">个人账号</a>
+          </div>
+        )}
         <button
           onClick={logout}
           className="w-full mt-1 px-4 py-2 text-[14px] text-[#64748B] hover:text-[#F87171] rounded transition-colors text-left"

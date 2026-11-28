@@ -2,7 +2,19 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const test = require("node:test");
 
-const { getBrowserProfiles, resolveNoteId } = require("./agent.js");
+const { allowedOrigins, getBrowserProfiles, resolveNoteId } = require("./agent.js");
+
+test("adds the configured TYAI origin and keeps local preview on loopback", () => {
+  const portal = "https://test-tyai.example";
+  const origins = allowedOrigins(portal + "/compass/");
+  assert.ok(origins.has(portal));
+  assert.ok(origins.has("https://ty-xhs.up.railway.app"));
+  assert.ok(allowedOrigins().has("https://tyai-production.up.railway.app"));
+  assert.equal(origins.has("https://another.example"), false);
+  assert.ok(allowedOrigins("http://127.0.0.1:5012").has("http://127.0.0.1:5012"));
+  assert.equal(allowedOrigins("http://example.test").has("http://example.test"), false);
+  assert.equal(allowedOrigins("invalid").has("invalid"), false);
+});
 
 async function withStatusServer(status, run) {
   let receivedHeader = "";

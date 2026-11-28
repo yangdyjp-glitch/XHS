@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useParams, useLocation } from "wouter";
 import { trpc } from "../lib/trpc.js";
+import { compassPath } from "../lib/module-path.js";
 import { useAuth } from "../hooks/useAuth.js";
 import { TOPIC_STATUS, isValidXhsNoteUrl, XHS_URL_HINT } from "@shared/enums.js";
 import PublishDialog from "../components/topic/PublishDialog.js";
 import NoteLink from "../components/ui/NoteLink.js";
 
-const PLACEHOLDER_COVER = "/cover-placeholder.png";
+const PLACEHOLDER_COVER = compassPath("/cover-placeholder.png");
 
 function NoteImage({ src }: { src?: string | null }) {
   const [failed, setFailed] = useState(false);

@@ -22,9 +22,15 @@ function getArg(name) {
   const idx = args.indexOf(`--${name}`);
   return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : null;
 }
-const API_URL = getArg("api") || "http://localhost:3000";
+const apiAddress = new URL(getArg("api") || "http://localhost:3000");
+const API_URL = apiAddress.origin + apiAddress.pathname.replace(/\/+$/, "");
+const portalMode = apiAddress.pathname.replace(/\/+$/, "") === "/compass";
+if (portalMode && apiAddress.protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(apiAddress.hostname)) {
+  console.error("Use an HTTPS TYAI address or a local preview address.");
+  process.exit(1);
+}
 const USERNAME = getArg("user");
-const PASSWORD = getArg("password");
+const PASSWORD = getArg("password") || process.env.COMPASS_PASSWORD;
 const DRY_RUN = args.includes("--dry-run");
 const PROFILE = getArg("profile");
 
@@ -40,25 +46,52 @@ const OPENCLI = platform() === "win32"
 
 // ─── API helpers ─────────────────────────────────────────────
 let bearerToken = "";
+let portalCookie = "";
+function apiHeaders() {
+  if (portalMode) return { Cookie: portalCookie, Origin: apiAddress.origin, "X-TYAI-Request": "1" };
+  return { Authorization: `Bearer ${bearerToken}` };
+}
 
 async function apiLogin() {
-  const res = await fetch(`${API_URL}/api/auth/login`, {
+  const loginUrl = portalMode ? `${apiAddress.origin}/api/login` : `${API_URL}/api/auth/login`;
+  const res = await fetch(loginUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: USERNAME, password: PASSWORD }),
+    redirect: "error",
+    headers: {
+      "Content-Type": "application/json",
+      ...(portalMode && { Origin: apiAddress.origin, "X-TYAI-Request": "1" }),
+    },
+    body: JSON.stringify(portalMode ? { username: USERNAME, password: PASSWORD } : { email: USERNAME, password: PASSWORD }),
   });
   const data = await res.json();
-  if (!res.ok || data.error) {
-    console.error("[FAIL] Login failed:", data.error || res.statusText);
-    process.exit(1);
+  if (!res.ok || data.error) throw new Error(data.error || "Login failed: " + res.statusText);
+  if (portalMode) {
+    portalCookie = res.headers.getSetCookie().map((cookie) => cookie.split(";", 1)[0]).join("; ");
+    if (!portalCookie) throw new Error("TYAI did not establish a session.");
+    console.log("[OK] Signed in to TYAI.");
+  } else {
+    if (!data.token) throw new Error("Compass did not establish a session.");
+    bearerToken = data.token;
+    console.log("[OK] Logged in as", data.user.name, `(${data.user.role})`);
   }
-  bearerToken = data.token;
-  console.log("[OK] Logged in as", data.user.name, `(${data.user.role})`);
+}
+
+async function apiLogout() {
+  if (!portalCookie) return;
+  try {
+    const res = await fetch(`${apiAddress.origin}/api/logout`, { method: "POST", headers: apiHeaders(), redirect: "error" });
+    if (!res.ok && res.status !== 401) throw new Error();
+  } catch {
+    console.error("[WARN] Could not confirm TYAI logout.");
+  } finally {
+    portalCookie = "";
+  }
 }
 
 async function apiGet(path) {
   const res = await fetch(`${API_URL}${path}`, {
-    headers: { Authorization: `Bearer ${bearerToken}` },
+    redirect: "error",
+    headers: apiHeaders(),
   });
   const data = await res.json();
   if (!res.ok || data.error) throw new Error(data.error || res.statusText);
@@ -68,7 +101,8 @@ async function apiGet(path) {
 async function apiPost(path, body) {
   const res = await fetch(`${API_URL}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearerToken}` },
+    redirect: "error",
+    headers: { "Content-Type": "application/json", ...apiHeaders() },
     body: JSON.stringify(body),
   });
   const data = await res.json();
@@ -232,7 +266,7 @@ async function main() {
   console.log(`Success: ${successCount} | Skipped: ${skipCount} | Failed: ${failCount}`);
 }
 
-main().catch((err) => {
+main().finally(apiLogout).catch((err) => {
   console.error("[FATAL]", err.message);
-  process.exit(1);
+  process.exitCode = 1;
 });

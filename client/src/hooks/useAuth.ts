@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { create } from "zustand";
 import { trpc } from "../lib/trpc.js";
+import { fetchCompass, inPortal } from "../lib/module-path.js";
 
 interface User {
   id: number;
@@ -38,7 +39,7 @@ export function useAuth() {
   useEffect(() => {
     if (checked) return;
     let cancelled = false;
-    fetch("/api/trpc/auth.me", { credentials: "include" })
+    fetchCompass("/api/trpc/auth.me")
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return;
@@ -60,6 +61,22 @@ export function useAuth() {
   }, [loginMutation, setUser]);
 
   const logout = useCallback(async () => {
+    if (inPortal) {
+      try {
+        const response = await fetch("/api/logout", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-TYAI-Request": "1" },
+        });
+        if (!response.ok && response.status !== 401) throw new Error();
+      } catch {
+        window.alert("退出 TYAI 失败，请稍后重试。");
+        return;
+      }
+      setUser(null);
+      window.location.replace("/");
+      return;
+    }
     await logoutMutation.mutateAsync();
     setUser(null);
   }, [logoutMutation, setUser]);

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { fetchCompass } from "../lib/module-path.js";
 
 const AGENT_URL = "http://127.0.0.1:19527";
 
@@ -187,7 +188,7 @@ export default function AutoFetchPage() {
   const loadPending = useCallback(async () => {
     setLoadingPending(true);
     try {
-      const res = await fetch("/api/metric/pending", { credentials: "include" });
+      const res = await fetchCompass("/api/metric/pending");
       const data = await res.json();
       setPending(data || []);
     } catch {
@@ -280,7 +281,7 @@ export default function AutoFetchPage() {
         setProgress([...progressList]);
 
         try {
-          await fetch("/api/metric/upsert", {
+          await fetchCompass("/api/metric/upsert", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             credentials: "include",
