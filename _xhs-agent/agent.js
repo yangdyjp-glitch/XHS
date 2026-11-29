@@ -5,11 +5,14 @@ const os = require("os");
 const path = require("path");
 
 const PORT = 19527;
-const AGENT_VERSION = "2.5";
+const UPGRADE_PORT = 19528;
+const AGENT_VERSION = "2.5.1";
+const AGENT_SERVICE = "compass-collector";
 const OPENCLI_DAEMON_STATUS_URL = "http://127.0.0.1:19825/status";
 function allowedOrigins(portalAddress) {
   const origins = new Set([
     "https://ty-xhs.up.railway.app",
+    "https://tyai.up.railway.app",
     "https://tyai-production.up.railway.app",
     "http://localhost:3000",
     "http://localhost:5173",
@@ -309,7 +312,7 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && req.url === "/health") {
     res.writeHead(200, headers);
-    res.end(JSON.stringify({ status: "ok", version: AGENT_VERSION }));
+    res.end(JSON.stringify({ status: "ok", service: AGENT_SERVICE, version: AGENT_VERSION }));
     return;
   }
 
@@ -401,10 +404,26 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, "127.0.0.1", () => {
-    console.log(`[XHS Agent] Running on http://127.0.0.1:${PORT}`);
-    console.log("[XHS Agent] Waiting for fetch requests from the platform...");
+  let port = PORT;
+  server.on("error", async (error) => {
+    if (error.code === "EADDRINUSE" && port === PORT) {
+      // An older helper can finish its work while the updated copy serves the workbench.
+      try {
+        const response = await fetch(`http://127.0.0.1:${PORT}/health`, {
+          redirect: "error", signal: AbortSignal.timeout(1000),
+        });
+        const info = await response.json();
+        if (response.ok && info.service === AGENT_SERVICE && info.version === AGENT_VERSION) return;
+      } catch { /* An unresponsive primary listener also needs the upgrade port. */ }
+      port = UPGRADE_PORT;
+      server.listen(port, "127.0.0.1");
+      return;
+    }
+    console.error(`[XHS Agent] Cannot listen on 127.0.0.1:${port}: ${error.code || error.message}`);
+    process.exitCode = 1;
   });
+  server.once("listening", () => console.log(`[XHS Agent] Running on http://127.0.0.1:${port}`));
+  server.listen(port, "127.0.0.1");
 }
 
-module.exports = { allowedOrigins, getNoteHost, isRednoteUrl, publishedAtFromNoteId, publicRednoteRowsToDetail, getBrowserProfiles, resolveNoteId };
+module.exports = { server, allowedOrigins, getNoteHost, isRednoteUrl, publishedAtFromNoteId, publicRednoteRowsToDetail, getBrowserProfiles, resolveNoteId };

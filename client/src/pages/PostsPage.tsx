@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { trpc } from "../lib/trpc.js";
 import { compassPath, fetchCompass, inPortal } from "../lib/module-path.js";
+import { findCollectionAgent, minAgentVersion } from "../lib/collection-agent.js";
 import { useAuth } from "../hooks/useAuth.js";
 import Dropdown from "../components/ui/Dropdown.js";
 import NoteLink from "../components/ui/NoteLink.js";
@@ -8,23 +9,9 @@ import { SNAPSHOT_DAYS } from "@shared/enums.js";
 import { computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, parseXhsMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
 import agentUpdateUrl from "../../../_xhs-agent/agent.js?url";
 
-const AGENT_URL = "http://127.0.0.1:19527";
-const MIN_AGENT_VERSION = "2.4";
-
 type AgentStatus = "checking" | "online" | "offline" | "outdated";
 type SyncProgress = { id: number; title: string; status: "running" | "done" | "error"; message: string };
 type BrowserProfile = { contextId: string; extensionVersion?: string | null };
-
-function isVersionAtLeast(current: string, minimum: string): boolean {
-  const currentParts = current.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  const minimumParts = minimum.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  for (let index = 0; index < Math.max(currentParts.length, minimumParts.length); index += 1) {
-    const currentPart = currentParts[index] || 0;
-    const minimumPart = minimumParts[index] || 0;
-    if (currentPart !== minimumPart) return currentPart > minimumPart;
-  }
-  return true;
-}
 
 function extractUrls(value: string): string[] {
   const matches = value.match(/https?:\/\/[^\s]+/gi) ?? [];
@@ -55,6 +42,7 @@ export default function PostsPage() {
   const accountId = isTeacher ? selectedAccountId : leaderAccountId;
   const [links, setLinks] = useState("");
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("checking");
+  const [agentUrl, setAgentUrl] = useState<string | null>(null);
   const [xhsAccount, setXhsAccount] = useState<string>("");
   const [browserProfiles, setBrowserProfiles] = useState<BrowserProfile[]>([]);
   const [selectedProfile, setSelectedProfile] = useState("");
@@ -79,11 +67,11 @@ export default function PostsPage() {
   const markErrorMutation = trpc.note.markSyncError.useMutation();
   const deleteMutation = trpc.note.delete.useMutation({ onSuccess: () => postsQuery.refetch() });
 
-  const checkWhoami = async (profile?: string) => {
+  const checkWhoami = async (url: string, profile?: string) => {
     setXhsAccount("");
     const suffix = profile ? `?profile=${encodeURIComponent(profile)}` : "";
     try {
-      const response = await fetch(`${AGENT_URL}/whoami${suffix}`, { signal: AbortSignal.timeout(15_000) });
+      const response = await fetch(`${url}/whoami${suffix}`, { signal: AbortSignal.timeout(15_000) });
       const result = await response.json();
       if (result.ok) {
         const raw = result.data;
@@ -98,21 +86,18 @@ export default function PostsPage() {
 
   const checkAgent = async () => {
     setAgentStatus("checking");
+    setAgentUrl(null);
     setXhsAccount("");
     setBrowserProfiles([]);
     setSelectedProfile("");
     setProfileError("");
     try {
-      const health = await fetch(`${AGENT_URL}/health`, { signal: AbortSignal.timeout(3_000) });
-      if (!health.ok) throw new Error("代理未响应");
-      const healthInfo = await health.json();
-      if (!isVersionAtLeast(String(healthInfo?.version || "0"), MIN_AGENT_VERSION)) {
-        setAgentStatus("outdated");
-        return;
-      }
-      setAgentStatus("online");
+      const connection = await findCollectionAgent(minAgentVersion);
+      setAgentStatus(connection.status);
+      setAgentUrl(connection.url);
+      if (connection.status !== "online") return;
       try {
-        const response = await fetch(`${AGENT_URL}/profiles`, { signal: AbortSignal.timeout(6_000) });
+        const response = await fetch(`${connection.url}/profiles`, { signal: AbortSignal.timeout(6_000) });
         const result = await response.json();
         if (!response.ok || !result.ok) {
           throw new Error(result.error || `OpenCLI 检测失败（HTTP ${response.status}）`);
@@ -129,7 +114,7 @@ export default function PostsPage() {
           ? profiles[0].contextId
           : "";
         setSelectedProfile(profile);
-        if (profile) await checkWhoami(profile);
+        if (profile) await checkWhoami(connection.url, profile);
       } catch (error: any) {
         setBrowserProfiles([]);
         setProfileError(error?.message || "无法读取 OpenCLI 浏览器连接状态。");
@@ -144,7 +129,7 @@ export default function PostsPage() {
   const handleProfileChange = (profile: string) => {
     setSelectedProfile(profile);
     localStorage.setItem("xhs-browser-profile", profile);
-    void checkWhoami(profile);
+    if (agentUrl) void checkWhoami(agentUrl, profile);
   };
 
   const updateProgress = (id: number, patch: Partial<SyncProgress>) => {
@@ -154,9 +139,9 @@ export default function PostsPage() {
   const runSync = async () => {
     if (!accountId || syncing) return;
     setMessage("");
-    if (agentStatus !== "online") {
+    if (agentStatus !== "online" || !agentUrl) {
       setMessage(agentStatus === "outdated"
-        ? "本地抓取代理版本过旧，请更新 _xhs-agent 后重启电脑。"
+        ? "本地抓取代理版本过旧，请更新 _xhs-agent 后重启助手。"
         : "链接已经保存；本地抓取代理未运行，启动代理后点击“同步到期数据”即可继续。");
       return;
     }
@@ -189,7 +174,7 @@ export default function PostsPage() {
     for (const item of queue) {
       try {
         updateProgress(item.id, { status: "running", message: "正在读取小红书后台…" });
-        const response = await fetch(`${AGENT_URL}/fetch`, {
+        const response = await fetch(`${agentUrl}/fetch`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -346,7 +331,7 @@ export default function PostsPage() {
             <span className={`w-2.5 h-2.5 rounded-full ${agentStatus === "online" ? "bg-[#22C55E]" : agentStatus === "offline" ? "bg-[#EF4444]" : "bg-[#F59E0B]"}`} />
             <span>{agentStatus === "online" ? "本地代理已连接" : agentStatus === "offline" ? "未连接本地代理" : agentStatus === "outdated" ? "本地代理需要更新" : "正在检测本地代理"}</span>
           </div>
-          {agentStatus === "outdated" && <p className="text-xs text-[#92400E]">请替换为最新版 _xhs-agent 文件并重启电脑（要求版本 {MIN_AGENT_VERSION} 以上）。</p>}
+          {agentStatus === "outdated" && <p className="text-xs text-[#92400E]">请更新并重启本地助手（要求版本 {minAgentVersion} 以上）。</p>}
           {inPortal && (agentStatus === "offline" || agentStatus === "outdated") && (
             <p className="text-sm text-[#92400E]">
               已安装助手的同事可<a href={agentUpdateUrl} download="agent.js" className="underline">下载新版 agent.js</a>，替换助手目录中的同名文件并重启助手。

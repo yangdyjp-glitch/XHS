@@ -2,18 +2,40 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const test = require("node:test");
 
-const { allowedOrigins, getBrowserProfiles, resolveNoteId } = require("./agent.js");
+const { server, allowedOrigins, getBrowserProfiles, resolveNoteId } = require("./agent.js");
 
 test("adds the configured TYAI origin and keeps local preview on loopback", () => {
   const portal = "https://test-tyai.example";
   const origins = allowedOrigins(portal + "/compass/");
   assert.ok(origins.has(portal));
   assert.ok(origins.has("https://ty-xhs.up.railway.app"));
+  assert.ok(allowedOrigins().has("https://tyai.up.railway.app"));
+  assert.equal(allowedOrigins().has("https://unrelated.up.railway.app"), false);
   assert.ok(allowedOrigins().has("https://tyai-production.up.railway.app"));
   assert.equal(origins.has("https://another.example"), false);
   assert.ok(allowedOrigins("http://127.0.0.1:5012").has("http://127.0.0.1:5012"));
   assert.equal(allowedOrigins("http://example.test").has("http://example.test"), false);
   assert.equal(allowedOrigins("invalid").has("invalid"), false);
+});
+
+test("serves health and collection preflight to the production workbench", async (t) => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const origin = "https://tyai.up.railway.app";
+  const health = await fetch(base + "/health", { headers: { origin } });
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get("access-control-allow-origin"), origin);
+  assert.equal((await health.json()).service, "compass-collector");
+  const preflight = await fetch(base + "/fetch", {
+    method: "OPTIONS",
+    headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  const unknown = await fetch(base + "/health", { headers: { origin: "https://unrelated.example" } });
+  assert.equal(unknown.status, 403);
+  assert.equal(unknown.headers.get("access-control-allow-origin"), null);
 });
 
 async function withStatusServer(status, run) {

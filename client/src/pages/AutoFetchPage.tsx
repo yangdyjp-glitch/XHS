@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { fetchCompass } from "../lib/module-path.js";
-
-const AGENT_URL = "http://127.0.0.1:19527";
+import { findCollectionAgent } from "../lib/collection-agent.js";
 
 interface PendingNote {
   noteId: number;
@@ -139,6 +138,7 @@ function formatFetchFailure(result: any, xhsId: string): { status: NoteStatus; m
 
 export default function AutoFetchPage() {
   const [agentStatus, setAgentStatus] = useState<"checking" | "online" | "offline">("checking");
+  const [agentUrl, setAgentUrl] = useState<string | null>(null);
   const [whoami, setWhoami] = useState<WhoamiInfo | null>(null);
   const [whoamiLoading, setWhoamiLoading] = useState(false);
   const [pending, setPending] = useState<PendingNote[]>([]);
@@ -150,25 +150,18 @@ export default function AutoFetchPage() {
 
   const checkAgent = useCallback(async () => {
     setAgentStatus("checking");
+    setAgentUrl(null);
     setWhoami(null);
-    try {
-      const res = await fetch(`${AGENT_URL}/health`, { signal: AbortSignal.timeout(3000) });
-      const data = await res.json();
-      if (data.status === "ok") {
-        setAgentStatus("online");
-        checkWhoami();
-      } else {
-        setAgentStatus("offline");
-      }
-    } catch {
-      setAgentStatus("offline");
-    }
+    const connection = await findCollectionAgent();
+    setAgentUrl(connection.url);
+    setAgentStatus(connection.status === "online" ? "online" : "offline");
+    if (connection.status === "online") void checkWhoami(connection.url);
   }, []);
 
-  const checkWhoami = async () => {
+  const checkWhoami = async (url: string) => {
     setWhoamiLoading(true);
     try {
-      const res = await fetch(`${AGENT_URL}/whoami`, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(`${url}/whoami`, { signal: AbortSignal.timeout(15000) });
       const data = await res.json();
       if (data.ok && data.data) {
         const raw = data.data;
@@ -207,7 +200,7 @@ export default function AutoFetchPage() {
   }, [agentStatus, loadPending]);
 
   const startFetch = async () => {
-    if (pending.length === 0) return;
+    if (!agentUrl || pending.length === 0) return;
     setFetching(true);
     setDone(false);
     abortRef.current = false;
@@ -239,7 +232,7 @@ export default function AutoFetchPage() {
 
       let detail: any[];
       try {
-        const res = await fetch(`${AGENT_URL}/fetch`, {
+        const res = await fetch(`${agentUrl}/fetch`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ noteId: xhsId }),
