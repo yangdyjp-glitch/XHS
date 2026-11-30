@@ -7,10 +7,10 @@
  * computes T+1/T+7/T+14 snapshots from daily trend data,
  * and saves them to the platform API.
  *
- * Usage:
- *   node _fetch_xhs_data.js --api https://ty-xhs.up.railway.app --user ty.admin --password compass123
- *   node _fetch_xhs_data.js --api http://localhost:3000 --user ty.admin --password compass123 --dry-run
- *   node _fetch_xhs_data.js --api http://localhost:3000 --user ty.admin --password compass123 --profile "Profile 2"
+ * Set COMPASS_PASSWORD to your TYAI password and run
+ *   node _fetch_xhs_data.js --user <tyai-login>
+ *   node _fetch_xhs_data.js --user <tyai-login> --dry-run --profile "Profile 2"
+ * Use --api <url> to select a different endpoint, such as a local test portal.
  */
 
 import { execSync } from "child_process";
@@ -22,7 +22,14 @@ function getArg(name) {
   const idx = args.indexOf(`--${name}`);
   return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : null;
 }
-const apiAddress = new URL(getArg("api") || "http://localhost:3000");
+const defaultApi = "https://tyai.up.railway.app/compass";
+let apiAddress;
+try {
+  apiAddress = new URL(args.includes("--api") ? getArg("api") : defaultApi);
+} catch {
+  console.error("--api requires a full URL.");
+  process.exit(1);
+}
 const API_URL = apiAddress.origin + apiAddress.pathname.replace(/\/+$/, "");
 const portalMode = apiAddress.pathname.replace(/\/+$/, "") === "/compass";
 if (portalMode && apiAddress.protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(apiAddress.hostname)) {
@@ -35,7 +42,8 @@ const DRY_RUN = args.includes("--dry-run");
 const PROFILE = getArg("profile");
 
 if (!USERNAME || !PASSWORD) {
-  console.error("Usage: node _fetch_xhs_data.js --api <url> --user <username> --password <password> [--dry-run] [--profile <name>]");
+  console.error("Usage: node _fetch_xhs_data.js --user <username> [--password <password>] [--api <url>] [--dry-run] [--profile <name>]");
+  console.error(`The default endpoint is ${defaultApi}. Use your TYAI login and set COMPASS_PASSWORD or pass --password.`);
   process.exit(1);
 }
 
