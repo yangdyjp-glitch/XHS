@@ -235,11 +235,11 @@ export default function DataOverviewPage() {
       )}
 
       {filteredNotes && filteredNotes.length > 0 && (
-        <div className="card-surface overflow-hidden">
+        <div className="card-surface overflow-x-auto">
           <table className="w-full text-sm">
-            <thead>
+            <thead className="whitespace-nowrap">
               <tr className="border-b border-ink">
-                <th className="px-3 py-2.5 text-left eyebrow">笔记</th>
+                <th className="px-3 py-2.5 text-left eyebrow lg:sticky lg:left-0 lg:z-10 lg:bg-card">笔记</th>
                 <th className="px-2 py-2.5 text-left w-20">{sortBtn("account", "账号")}</th>
                 <th className="px-2 py-2.5 text-center w-24">{sortBtn("age", "发布时长")}</th>
                 <th className="px-2 py-1.5 text-center w-28">
@@ -284,9 +284,9 @@ export default function DataOverviewPage() {
                   <tr
                     key={note.id}
                     onClick={() => hasMultiple && setExpandedNote(isExpanded ? null : note.id)}
-                    className={`transition-colors ${hasMultiple ? "cursor-pointer" : ""} ${isExpanded ? "bg-[#EFF6FF]" : "hover:bg-[#F0F4FA]"}`}
+                    className={`transition-colors ${hasMultiple ? "cursor-pointer" : ""} ${isExpanded ? "bg-[#EFF6FF]" : "bg-card hover:bg-[#F0F4FA]"}`}
                   >
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5 lg:sticky lg:left-0 lg:z-10 lg:bg-inherit">
                       <div className="flex items-center gap-1.5">
                         {note.accountColor && (
                           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: note.accountColor }} />
@@ -332,7 +332,7 @@ export default function DataOverviewPage() {
                           <NoteLink
                             raw={note.xhsNoteUrl}
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-block text-[10px] font-mono bg-ink text-card px-2 py-0.5 rounded-full hover:bg-ink-soft transition-colors leading-tight"
+                            className="inline-block whitespace-nowrap text-[10px] font-mono bg-ink text-card px-2 py-0.5 rounded-full hover:bg-ink-soft transition-colors leading-tight"
                           >
                             查看
                           </NoteLink>
@@ -347,7 +347,7 @@ export default function DataOverviewPage() {
                           <NoteLink
                             raw={note.xhsNoteUrl}
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-block text-[10px] font-mono bg-ink text-card px-2 py-0.5 rounded-full hover:bg-ink-soft transition-colors leading-tight"
+                            className="inline-block whitespace-nowrap text-[10px] font-mono bg-ink text-card px-2 py-0.5 rounded-full hover:bg-ink-soft transition-colors leading-tight"
                           >
                             查看
                           </NoteLink>

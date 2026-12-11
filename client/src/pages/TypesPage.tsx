@@ -61,7 +61,7 @@ export default function TypesPage() {
         <div className="text-muted text-center py-20 font-serif italic">暂无类型数据</div>
       )}
 
-      <div className="card-surface overflow-hidden">
+      <div className="card-surface overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-ink">

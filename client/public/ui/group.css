@@ -1,0 +1,437 @@
+@import "./account-footer.css";
+@import "./rail-theme.css";
+
+.ty-compass.bg-paper {
+  background: #f5f7f7;
+}
+
+.ty-month-nav button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ty-month-nav {
+  flex-shrink: 0;
+}
+
+.ty-calendar h1 {
+  font-family: var(--font);
+}
+
+@font-face {
+  font-family: "Group Serif";
+  src: url("./group-ui.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.ty-compass {
+  --ink: #192931;
+  --muted: #58696d;
+  --line: #dce3e4;
+  --primary: #275888;
+  --soft: #e9f0f8;
+  --font: "Noto Serif SC Variable","Group Serif",Georgia,"Songti SC",SimSun,serif;
+  background: #f5f7f7;
+  color: var(--ink);
+  font-family: var(--font);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.ty-compass .ty-compass-rail {
+  width: 218px;
+  background: var(--rail-bg);
+  color: var(--rail-text);
+  border-right: 1px solid var(--rail-line);
+  padding: 0 15px;
+}
+
+.ty-compass .ty-group-brand {
+  height: 86px;
+  min-height: 86px;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+}
+
+.ty-group-brand img {
+  width: 131px;
+  height: auto;
+}
+
+.ty-compass-badge {
+  min-height: 90px;
+  background: var(--rail-badge);
+  border: 1px solid var(--rail-badge-line);
+  color: var(--rail-title);
+  display: flex;
+  align-items: center;
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  padding: 12px 14px;
+}
+
+.ty-compass-badge strong,.ty-compass-badge span {
+  display: block;
+}
+
+.ty-compass-badge strong {
+  font-size: 23px;
+  line-height: 1.15;
+  font-weight: 660;
+  letter-spacing: -.9px;
+}
+
+.ty-compass-badge span {
+  font-size: 13px;
+  margin-top: 5px;
+}
+
+.ty-compass-badge img {
+  width: 69px;
+  height: 69px;
+  object-fit: contain;
+  position: absolute;
+  right: 0;
+}
+
+.ty-compass .ty-nav-label {
+  margin: 17px 12px 5px;
+  font-size: 12px;
+  color: var(--rail-muted);
+  letter-spacing: .08em;
+}
+
+.ty-compass-rail nav {
+  padding: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.ty-compass-rail nav a {
+  font: 550 14px/1.25 var(--font);
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 36px;
+  padding: 7px 12px;
+  margin: 2px 0;
+  color: var(--rail-text);
+  border-radius: 6px;
+}
+
+.ty-compass-rail nav a:hover {
+  color: var(--rail-title);
+  background: var(--rail-hover);
+}
+
+.ty-compass-rail nav a[aria-current=page] {
+  background: var(--rail-active);
+  color: var(--rail-title);
+  font-weight: 700;
+}
+
+.ty-compass-rail nav a[aria-current=page]:after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-left: auto;
+  background: var(--rail-accent);
+}
+
+.ty-compass-rail nav a svg { color: var(--rail-icon); }
+.ty-compass-rail nav a[aria-current=page] svg { color: var(--rail-accent); }
+
+.ty-compass-rail .ty-nav-en {
+  display: none;
+}
+
+.ty-compass-rail nav>div>p {
+  font: 550 12px var(--font);
+  color: var(--rail-muted);
+}
+
+.ty-desk-bar {
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  color: var(--muted);
+  font-size: 13px;
+  background: #fbfcfc;
+  border-bottom: 1px solid var(--line);
+}
+
+.ty-desk-bar>span {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.ty-desk-bar b {
+  color: var(--ink);
+}
+
+.ty-compass .ty-content {
+  padding: 24px 32px 28px;
+  max-width: none;
+}
+
+.ty-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 72px;
+  margin-bottom: 22px;
+}
+
+.ty-cal-head h1 {
+  font-size: 36px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.ty-cal-head p {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 5px;
+}
+
+.ty-cal-head p span {
+  margin-left: 13px;
+  padding-left: 13px;
+  border-left: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.ty-month-nav {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ty-month-nav button {
+  border: 1px solid #cbd5d8;
+  background: white;
+  border-radius: 6px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.ty-month-nav button:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.ty-month-nav b {
+  margin: 0 7px;
+  white-space: nowrap;
+}
+
+.ty-month-panel {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: white;
+}
+
+.ty-month-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 10px 20px;
+}
+
+.ty-month-head h2 {
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.ty-month-head>span {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ty-legend {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.ty-legend span,.ty-cal-note small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.guide {
+  --acct: #285783;
+  --note-bg: #eaf2fb;
+  --edge: #cddfed;
+  --text: #234868;
+}
+
+.life {
+  --acct: #4d6a77;
+  --note-bg: #edf3f5;
+  --edge: #cedde2;
+  --text: #3c5966;
+}
+
+.apply {
+  --acct: #52659b;
+  --note-bg: #eff1f9;
+  --edge: #d5daec;
+  --text: #424e7a;
+}
+
+.ty-legend i,.ty-cal-note i {
+  width: 6px;
+  height: 6px;
+  background: var(--acct);
+  border-radius: 50%;
+  flex: none;
+}
+
+.life i {
+  border-radius: 1px;
+}
+
+.apply i {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+.ty-week {
+  background: #f3f6f7;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+  color: #50646b;
+  text-align: left;
+}
+
+.ty-week>div {
+  padding: 7px 12px;
+}
+
+.ty-day-cell {
+  min-width: 0;
+  min-height: clamp(80px,9.7vh,110px);
+  border-bottom: 1px solid #e1e8eb;
+  border-right: 1px solid #e1e8eb;
+}
+
+.ty-day-cell:nth-child(7n) {
+  border-right: 0;
+}
+
+.ty-day-cell:nth-child(7n),.ty-day-cell:nth-child(7n - 1) {
+  background: #f9fbfc;
+}
+
+.ty-day-cell.outside {
+  background: #f3f6f7;
+}
+
+.ty-day-num {
+  color: #53646e;
+  font-size: 14px;
+  line-height: 19px;
+  min-width: 19px;
+  width: max-content;
+  text-align: center;
+  margin-bottom: 3px;
+}
+
+.ty-day-num.today {
+  background: #275888;
+  color: white;
+  border-radius: 50%;
+}
+
+.ty-cal-note {
+  display: block;
+  border: 1px solid var(--edge);
+  background: var(--note-bg);
+  border-radius: 4px;
+  min-width: 0;
+  padding: 3px 5px;
+  color: var(--text);
+}
+
+.ty-cal-note:hover {
+  border-color: var(--acct);
+}
+
+.ty-cal-note b {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-weight: 650;
+}
+
+.ty-cal-note b svg {
+  display: inline;
+  margin-left: 4px;
+}
+
+.ty-cal-note small {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.ty-cal-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 20px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media(max-width:1023px) {
+  .ty-desk-bar {
+    display: none;
+  }
+  .ty-compass .ty-content {
+    padding: 16px;
+  }
+  .ty-cal-head {
+    flex-wrap: wrap;
+  }
+  .ty-month-head {
+    flex-wrap: wrap;
+  }
+  .ty-legend {
+    margin-left: 0;
+  }
+  .ty-compass .ty-compass-rail {
+    width: 242px;
+  }
+  .ty-cal-head h1 {
+    font-size: 28px;
+  }
+}

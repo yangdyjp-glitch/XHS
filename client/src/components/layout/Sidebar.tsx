@@ -2,7 +2,9 @@ import { useLocation, Link } from "wouter";
 import { useAuth } from "../../hooks/useAuth.js";
 import { trpc } from "../../lib/trpc.js";
 import { cn } from "../../lib/utils.js";
-import { inPortal } from "../../lib/module-path.js";
+import { GroupIcon } from "../ui/GroupIcon.js";
+import { compassPath, inPortal } from "../../lib/module-path.js";
+import { USER_ROLE } from "@shared/enums.js";
 
 const NAV_COMMON = [
   { path: "/", label: "帖子管理", sub: "POSTS" },
@@ -37,6 +39,8 @@ const ADMIN_ITEMS = [
   { path: "/admin/types", label: "类型管理", sub: "TYPES" },
 ];
 
+const icons: Record<string,string> = {"POSTS":"Files", "CALENDAR":"CalendarDays", "DATA ENTRY":"SquarePen", "DATA":"ChartColumn", "REVIEW":"NotebookText", "KNOWLEDGE":"LibraryBig", "OVERVIEW":"LayoutDashboard", "ACCOUNTS":"ContactRound", "USERS":"UsersRound", "TYPES":"Tags"};
+
 interface SidebarProps {
   open: boolean;
   onClose: () => void;
@@ -45,6 +49,9 @@ interface SidebarProps {
 export default function Sidebar({ open, onClose }: SidebarProps) {
   const [location, navigate] = useLocation();
   const { user, logout, isLeader, isTeacher, isObserver, selectedAccountId, setSelectedAccountId } = useAuth();
+  const displayName = user?.name || user?.email || "当前账号";
+  const role = user?.role === "editor" ? "编辑" : USER_ROLE[user?.role as keyof typeof USER_ROLE];
+  const accountMeta = [role, user?.email !== displayName ? user?.email : null].filter(Boolean).join(" · ");
 
   // Query selected account name for teachers
   const accountsQuery = trpc.account.listByOwner.useQuery(undefined, {
@@ -65,23 +72,15 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
 
   const sidebarContent = (
     <>
-      {/* Brand */}
-      <div className="px-6 pt-8 pb-6">
-        <h1 className="font-serif text-[22px] font-bold text-white tracking-tight leading-tight">
-          矩阵罗盘
-        </h1>
-        <p className="font-mono mt-1.5 text-[#475569] text-[11px] tracking-[0.18em] uppercase">
-          MATRIX COMPASS
-        </p>
-      </div>
-
+      <div className="ty-group-brand"><img src={compassPath("/ui/brand.svg")} alt="途洋集团" /></div>
+      <div className="ty-compass-badge"><div><strong>Compass</strong><span>小红书矩阵运营</span></div><img src={compassPath("/ui/module.webp")} alt="" /></div>
       {/* Selected account indicator for teachers */}
       {isTeacher && selectedAccount && (
         <div className="mx-4 mb-2">
           <div
             className={cn(
-              "flex items-center gap-2 px-4 py-2.5 rounded bg-[#1E293B]",
-              hasMultipleAccounts && "cursor-pointer hover:bg-[#334155] transition-colors"
+              "flex items-center gap-2 px-4 py-2.5 rounded bg-[var(--rail-surface)]",
+              hasMultipleAccounts && "cursor-pointer hover:bg-[var(--rail-hover)] transition-colors"
             )}
             onClick={hasMultipleAccounts ? () => { setSelectedAccountId(null); navigate("/"); } : undefined}
           >
@@ -89,11 +88,11 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
               className="w-2.5 h-2.5 rounded-full shrink-0"
               style={{ backgroundColor: selectedAccount.mainColor || "#CBD5E1" }}
             />
-            <span className="text-[13px] text-[#CBD5E1] font-medium truncate flex-1">
+            <span className="text-[13px] text-[color:var(--rail-text)] font-medium truncate flex-1">
               {selectedAccount.accountName}
             </span>
             {hasMultipleAccounts && (
-              <svg className="w-3 h-3 text-[#64748B] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3 h-3 text-[color:var(--rail-icon)] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 9l4-4 4 4m0 6l-4 4-4-4" />
               </svg>
             )}
@@ -101,7 +100,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
         </div>
       )}
 
-      <div className="mx-6 border-t border-[#1E293B]" />
+      <p className="ty-nav-label">业务导航</p>
 
       {/* Nav */}
       <nav className="px-4 py-6 space-y-2">
@@ -109,6 +108,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
           <Link
             key={item.path}
             href={item.path}
+            aria-current={isActive(item.path) ? "page" : undefined}
             onClick={onClose}
             className={cn(
               "flex items-center justify-between px-4 py-3 rounded text-[15px] transition-colors",
@@ -117,9 +117,9 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
                 : "hover:bg-[#1E293B] hover:text-[#CBD5E1]"
             )}
           >
-            <span>{item.label}</span>
+            <GroupIcon name={icons[item.sub]} /><span>{item.label}</span>
             <span
-              className="font-mono text-[11px] tracking-widest opacity-40"
+              className="ty-nav-en font-mono text-[11px] tracking-widest opacity-40"
               style={{ letterSpacing: "0.12em" }}
             >
               {item.sub}
@@ -134,13 +134,14 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
                 className="text-[11px] font-mono tracking-widest text-[#475569]"
                 style={{ letterSpacing: "0.18em" }}
               >
-                ADMIN
+                管理
               </p>
             </div>
             {ADMIN_ITEMS.map((item) => (
               <Link
                 key={item.path}
                 href={item.path}
+            aria-current={isActive(item.path) ? "page" : undefined}
                 onClick={onClose}
                 className={cn(
                   "flex items-center justify-between px-4 py-3 rounded text-[15px] transition-colors",
@@ -149,9 +150,9 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
                     : "hover:bg-[#1E293B] hover:text-[#CBD5E1]"
                 )}
               >
-                <span>{item.label}</span>
+                <GroupIcon name={icons[item.sub]} /><span>{item.label}</span>
                 <span
-                  className="font-mono text-[11px] tracking-widest opacity-40"
+                  className="ty-nav-en font-mono text-[11px] tracking-widest opacity-40"
                   style={{ letterSpacing: "0.12em" }}
                 >
                   {item.sub}
@@ -162,34 +163,28 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
         )}
       </nav>
 
-      {/* User */}
-      <div className="px-4 py-4 border-t border-[#1E293B] mt-auto">
-        <div className="flex items-center gap-3 px-3 py-2.5">
-          <div className="w-9 h-9 rounded-full bg-accent flex items-center justify-center text-sm font-medium text-white shrink-0">
-            {user?.name?.[0]}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-[14px] font-medium text-[#CBD5E1] truncate">
-              {user?.name}
-            </p>
-            <p className="text-[12px] text-[#475569] truncate font-mono">
-              {user?.email}
-            </p>
-          </div>
+      <section className="ty-account" aria-label="当前账号">
+        <div className="ty-account__identity">
+          <span className="ty-account__avatar" aria-hidden="true">{Array.from(displayName)[0]}</span>
+          <span className="ty-account__copy">
+            <strong className="ty-account__name" title={displayName}>{displayName}</strong>
+            <span className="ty-account__meta" title={accountMeta}>{accountMeta}</span>
+          </span>
         </div>
-        {inPortal && (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-2 text-sm text-[#CBD5E1]">
-            <a className="hover:text-white" href="/">返回 TYAI 工作台</a>
-            <a className="hover:text-white" href="/account">个人账号</a>
-          </div>
-        )}
-        <button
-          onClick={logout}
-          className="w-full mt-1 px-4 py-2 text-[14px] text-[#64748B] hover:text-[#F87171] rounded transition-colors text-left"
-        >
-          退出登录
-        </button>
-      </div>
+        <div className="ty-account__tools" role="group" aria-label="账号操作">
+          {inPortal && <>
+            <a className="ty-account__action" href="/" aria-label="返回 TYAI 工作台" title="返回 TYAI 工作台">
+              <span className="ty-account__icon" data-icon="home" aria-hidden="true" />工作台
+            </a>
+            <a className="ty-account__action" href="/account" aria-label="个人账号" title="个人账号">
+              <span className="ty-account__icon" data-icon="user" aria-hidden="true" />账号
+            </a>
+          </>}
+          <button type="button" className="ty-account__action" data-action="logout" onClick={logout} aria-label="退出登录" title="退出登录">
+            <span className="ty-account__icon" data-icon="logout" aria-hidden="true" />退出
+          </button>
+        </div>
+      </section>
     </>
   );
 
@@ -206,7 +201,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
       {/* Mobile sidebar — fixed overlay */}
       <aside
         className={cn(
-          "fixed top-0 left-0 z-50 h-screen w-64 flex flex-col transition-transform lg:hidden",
+          "ty-compass-rail fixed top-0 left-0 z-50 h-screen w-64 flex flex-col transition-transform lg:hidden",
           "bg-[#0F172A] text-[#94A3B8]",
           open ? "translate-x-0" : "-translate-x-full"
         )}
@@ -216,7 +211,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
 
       {/* Desktop sidebar — sticky, stays visible while scrolling */}
       <aside
-        className="hidden lg:flex flex-col w-[280px] shrink-0 bg-[#0F172A] text-[#94A3B8] sticky top-0 h-screen overflow-y-auto"
+        className="ty-compass-rail hidden lg:flex flex-col w-[280px] shrink-0 bg-[#0F172A] text-[#94A3B8] sticky top-0 h-screen overflow-y-auto"
       >
         {sidebarContent}
       </aside>
