@@ -6,7 +6,7 @@ import { useAuth } from "../hooks/useAuth.js";
 import Dropdown from "../components/ui/Dropdown.js";
 import NoteLink from "../components/ui/NoteLink.js";
 import { SNAPSHOT_DAYS } from "@shared/enums.js";
-import { computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, parseXhsMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
+import { syncPlan, computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, parseXhsMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
 import agentUpdateUrl from "../../../_xhs-agent/agent.js?url";
 
 type AgentStatus = "checking" | "online" | "offline" | "outdated";
@@ -37,9 +37,15 @@ async function uploadCover(cover?: { mimeType?: string; base64?: string } | null
 export default function PostsPage() {
   const { isTeacher, selectedAccountId } = useAuth();
   const utils = trpc.useUtils();
-  const accountsQuery = trpc.account.listActive.useQuery(undefined, { staleTime: 0, refetchOnWindowFocus: true });
   const [leaderAccountId, setLeaderAccountId] = useState<number | null>(null);
-  const accountId = isTeacher ? selectedAccountId : leaderAccountId;
+  const selected = isTeacher ? selectedAccountId : leaderAccountId;
+  const postsQuery = trpc.note.managedOverview.useQuery({accountId:selected??undefined},{
+    enabled: !isTeacher||!!selected, staleTime: 0, refetchOnWindowFocus:true,
+  });
+  const accountId = postsQuery.data?.accountId;
+  const [receipt,setReceipt]=useState<string[]>([]);
+  const [filter,setFilter]=useState("全部");
+  const [now,setNow]=useState(()=>new Date());
   const [links, setLinks] = useState("");
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("checking");
   const [agentUrl, setAgentUrl] = useState<string | null>(null);
@@ -51,17 +57,12 @@ export default function PostsPage() {
   const [progress, setProgress] = useState<SyncProgress[]>([]);
   const [syncing, setSyncing] = useState(false);
 
-  useEffect(() => {
-    if (isTeacher || !accountsQuery.data) return;
-    const isCurrentActive = leaderAccountId != null
-      && accountsQuery.data.some((account) => account.id === leaderAccountId);
-    if (!isCurrentActive) setLeaderAccountId(accountsQuery.data[0]?.id ?? null);
-  }, [accountsQuery.data, isTeacher, leaderAccountId]);
-
-  const postsQuery = trpc.note.listManaged.useQuery(
-    { accountId: accountId || undefined },
-    { enabled: Boolean(accountId), staleTime: 0, refetchOnWindowFocus: true },
-  );
+  useEffect(()=>{
+    const tick=()=>setNow(new Date());
+    const timer=setInterval(tick,60000);
+    window.addEventListener('focus',tick);
+    return ()=>{clearInterval(timer);window.removeEventListener('focus',tick);};
+  },[]);
   const registerMutation = trpc.note.registerLinks.useMutation();
   const applySyncMutation = trpc.note.applySync.useMutation();
   const markErrorMutation = trpc.note.markSyncError.useMutation();
@@ -136,13 +137,13 @@ export default function PostsPage() {
     setProgress((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
   };
 
-  const runSync = async () => {
+  const runSync = async (failedOnly=false) => {
     if (!accountId || syncing) return;
     setMessage("");
     if (agentStatus !== "online" || !agentUrl) {
       setMessage(agentStatus === "outdated"
         ? "本地抓取代理版本过旧，请更新 _xhs-agent 后重启助手。"
-        : "链接已经保存；本地抓取代理未运行，启动代理后点击“同步到期数据”即可继续。");
+        : "本地助手未运行，启动后点击“同步到期数据”继续。");
       return;
     }
     if (browserProfiles.length > 1 && !selectedProfile) {
@@ -158,6 +159,8 @@ export default function PostsPage() {
     let queue: Awaited<ReturnType<typeof utils.note.syncQueue.fetch>> = [];
     try {
       queue = await utils.note.syncQueue.fetch({ accountId });
+      if(failedOnly)queue=queue.filter(item=>postsQuery.data?.posts.some(row=>row.id===item.id&&row.syncStatus==="failed")
+        ||progress.some(row=>row.id===item.id&&row.status==="error"));
     } catch (error: any) {
       setMessage(error.message || "读取同步队列失败");
       setSyncing(false);
@@ -171,6 +174,7 @@ export default function PostsPage() {
       message: "等待抓取",
     })));
 
+    let failed=0, partial=0;
     for (const item of queue) {
       try {
         updateProgress(item.id, { status: "running", message: "正在读取小红书后台…" });
@@ -217,8 +221,9 @@ export default function PostsPage() {
           publishedAt: metadata.publishedAt,
           coverImage,
           snapshots,
-          warning: result.warning || undefined,
+          warning: result.warning || (!metricsAvailable?"无自动指标，请人工补录":historicalTrendUnavailable?"历史趋势待补，可人工补录":undefined),
         });
+        if(!metricsAvailable||historicalTrendUnavailable||result.warning)partial++;
         updateProgress(item.id, {
           title: metadata.title,
           status: "done",
@@ -231,6 +236,7 @@ export default function PostsPage() {
             : "资料已同步，当前没有到期快照",
         });
       } catch (error: any) {
+        failed++;
         const errorMessage = error.message || "同步失败";
         updateProgress(item.id, { status: "error", message: errorMessage });
         try { await markErrorMutation.mutateAsync({ id: item.id, message: errorMessage }); } catch { /* 保留原始错误 */ }
@@ -239,12 +245,14 @@ export default function PostsPage() {
 
     await postsQuery.refetch();
     setSyncing(false);
-    setMessage(queue.length === 0 ? "当前账号没有待同步资料或到期数据。" : "本轮自动同步已完成。");
+    setMessage(queue.length ? `同步成功 ${queue.length-failed-partial} 篇，失败 ${failed} 篇，待补录或核对 ${partial} 篇。` : "没有符合条件的待同步帖子。");
   };
 
   const handleRegister = async () => {
     if (!accountId || registerMutation.isPending || syncing) return;
     const urls = extractUrls(links);
+    setReceipt([]);setProgress([]);
+    if(urls.length>50){setMessage("每批最多 50 条链接，请分批登记。");return;}
     if (urls.length === 0) {
       setMessage("请至少粘贴一个小红书完整链接，每行一个或直接连续粘贴。 ");
       return;
@@ -254,23 +262,31 @@ export default function PostsPage() {
       const result = await registerMutation.mutateAsync({ accountId, urls });
       const invalid = result.results.filter((item) => item.status === "invalid").length;
       const existing = result.results.filter((item) => item.status === "existing").length;
-      setLinks("");
-      await postsQuery.refetch();
-      setMessage(`新增 ${result.createdCount} 篇${existing ? `，已存在 ${existing} 篇` : ""}${invalid ? `，无效 ${invalid} 条` : ""}。`);
-      await runSync();
+      const rejected=result.results.filter(item=>item.status==="invalid");
+      const ignored=urls.length-result.results.length;
+      setLinks(rejected.map(item=>item.raw).join("\n"));
+      setReceipt([`新增 ${result.createdCount} 篇，已存在 ${existing} 篇，无效 ${invalid} 条，批内重复 ${ignored} 条。`,
+        ...result.results.filter(item=>item.status!=="created").map(item=>item.raw+" · "+item.message)]);
+      if(result.createdCount>0){
+        await postsQuery.refetch();
+        await runSync();
+      }
     } catch (error: any) {
       setMessage(error.message || "链接保存失败");
     }
   };
 
-  const stats = useMemo(() => {
-    const rows = postsQuery.data ?? [];
-    return {
-      total: rows.length,
-      pending: rows.filter((post) => post.syncStatus !== "synced").length,
-      completed: rows.filter((post) => post.metrics.length >= SNAPSHOT_DAYS.length).length,
+  const rows=useMemo(()=>(postsQuery.data?.posts??[]).map(post=>{
+    const plan=syncPlan(post,post.metrics.map(m=>m.daysSincePublish),now);
+    const flags:Record<string,boolean>={
+      "全部":true,"全部待办":plan.pending,"资料待补":plan.needsMetadata,
+      "到期缺数":!!plan.missingDays.length,"同步异常":post.syncStatus==="failed",
+      "人工补录":plan.missingDays.length>0&&!!post.syncError&&post.syncStatus==="synced"
     };
-  }, [postsQuery.data]);
+    return {...post,...plan,flags};
+  }),[postsQuery.data,now]);
+  const stats={total:rows.length,pending:rows.filter(r=>r.pending).length,completed:rows.filter(r=>r.metrics.length>=SNAPSHOT_DAYS.length).length};
+  const visible=rows.filter(row=>row.flags[filter]);
 
   return (
     <div className="space-y-6">
@@ -283,9 +299,9 @@ export default function PostsPage() {
           {!isTeacher && (
             <Dropdown
               value={accountId ? String(accountId) : ""}
-              onChange={(value) => setLeaderAccountId(Number(value))}
+              onChange={(value) => {if(syncing||registerMutation.isPending)return;setLeaderAccountId(Number(value));setFilter("全部");setLinks("");setReceipt([]);setProgress([]);setMessage("");}}
               className="w-64"
-              options={(accountsQuery.data ?? []).map((account) => ({ value: String(account.id), label: account.accountName }))}
+              options={(postsQuery.data?.active ?? []).map((account) => ({ value: String(account.id), label: account.accountName }))}
             />
           )}
         </div>
@@ -301,6 +317,7 @@ export default function PostsPage() {
           </div>
           <textarea
             value={links}
+            disabled={syncing||registerMutation.isPending}
             onChange={(event) => setLinks(event.target.value)}
             rows={6}
             placeholder={"https://www.xiaohongshu.com/explore/...\nhttps://www.rednote.com/explore/..."}
@@ -315,14 +332,16 @@ export default function PostsPage() {
               {registerMutation.isPending ? "保存中…" : "保存并自动同步"}
             </button>
             <button
-              onClick={runSync}
-              disabled={!accountId || syncing || agentStatus !== "online"}
+              onClick={()=>void runSync()}
+              disabled={!accountId || syncing || registerMutation.isPending || agentStatus !== "online"}
               className="border border-hairline px-5 py-2 text-sm rounded-full text-ink-soft hover:border-accent disabled:opacity-50"
             >
               {syncing ? "同步中…" : "同步到期数据"}
             </button>
+            {(rows.some(r=>r.flags["同步异常"])||progress.some(p=>p.status==="error"))&&<button disabled={syncing||!accountId||registerMutation.isPending} className="text-sm text-accent" onClick={()=>void runSync(true)}>仅重试失败项</button>}
             {message && <span className="text-sm text-muted">{message}</span>}
           </div>
+          {!!receipt.length&&<div role="status" className="text-sm break-all">{receipt.map((text,i)=><p key={i}>{text}</p>)}</div>}
         </div>
 
         <div className="card-surface p-5 space-y-4">
@@ -355,7 +374,7 @@ export default function PostsPage() {
           <button onClick={checkAgent} className="mono-data text-accent hover:text-accent-deep">重新检测</button>
           <div className="grid grid-cols-3 gap-2 pt-2 border-t border-hairline text-center">
             <div><div className="kpi-value text-xl">{stats.total}</div><div className="mono-data text-muted">帖子</div></div>
-            <div><div className="kpi-value text-xl text-[#D97706]">{stats.pending}</div><div className="mono-data text-muted">待同步</div></div>
+            <div><div className="kpi-value text-xl text-[#D97706]">{stats.pending}</div><div className="mono-data text-muted">待办帖子</div></div>
             <div><div className="kpi-value text-xl text-[#166534]">{stats.completed}</div><div className="mono-data text-muted">全快照</div></div>
           </div>
         </div>
@@ -378,17 +397,20 @@ export default function PostsPage() {
           <p className="eyebrow">已登记帖子</p>
           <span className="mono-data text-muted">按真实发布时间排序</span>
         </div>
+        <div className="flex flex-wrap gap-3 mb-3">{["全部","全部待办","资料待补","到期缺数","同步异常","人工补录"].map(label=>
+          <button key={label} className={filter===label?"text-accent font-bold":"text-ink-soft"} aria-pressed={filter===label} onClick={()=>setFilter(label)}>{label} {rows.filter(r=>r.flags[label]).length}</button>)}</div>
+        {postsQuery.error?<p role="alert">{postsQuery.error.message} <button onClick={()=>{setLeaderAccountId(null);void postsQuery.refetch();}}>重新读取</button></p>:null}
         {postsQuery.isLoading ? (
           <p className="text-sm text-muted text-center py-12 font-serif italic">加载中…</p>
-        ) : postsQuery.data?.length === 0 ? (
-          <p className="text-sm text-muted text-center py-12 font-serif italic">当前账号还没有登记帖子</p>
+        ) : visible.length === 0 ? (
+          <p className="text-sm text-muted text-center py-12 font-serif italic">{rows.length?"没有符合条件的帖子":"当前账号还没有登记帖子"}</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {postsQuery.data?.map((post) => {
+            {visible.map((post) => {
               const recorded = new Set(post.metrics.map((metric) => metric.daysSincePublish));
               return (
                 <div key={post.id} className="card-surface p-4 flex gap-3">
-                  <img src={post.coverImage || compassPath("/cover-placeholder.png")} alt="" className="w-20 h-24 object-cover bg-paper-alt shrink-0" />
+                  <img loading="lazy" decoding="async" src={post.coverImage || compassPath("/cover-placeholder.png")} alt="" className="w-20 h-24 object-cover bg-paper-alt shrink-0" />
                   <div className="min-w-0 flex-1">
                     <h3 className="text-sm font-medium text-ink line-clamp-2">{post.finalTitle}</h3>
                     <p className="mono-data text-muted mt-1">{post.publishedAt ? new Date(post.publishedAt).toLocaleString("zh-CN") : "等待同步真实发布时间"}</p>
@@ -397,6 +419,7 @@ export default function PostsPage() {
                         <span key={day} className={`font-mono text-[10px] px-1.5 py-0.5 rounded-sm ${recorded.has(day) ? "status-ok" : "bg-paper-alt text-muted"}`}>T+{day}</span>
                       ))}
                     </div>
+                    {!!post.missingDays.length&&<p className="text-xs text-accent">待补 {post.missingDays.map(day=>"T+"+day).join("、")}</p>}
                     {post.latestMetric?.coverClickRate != null && (
                       <p className="text-xs text-muted mt-2">首图点击率 <span className="font-mono text-accent">{post.latestMetric.coverClickRate.toFixed(2)}%</span></p>
                     )}

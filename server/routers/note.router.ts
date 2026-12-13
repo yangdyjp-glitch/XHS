@@ -6,7 +6,7 @@ import { db } from "../db.js";
 import { accounts, metricSnapshots, notes, topics, users } from "../../drizzle/schema.js";
 import { SNAPSHOT_DAYS } from "../../shared/enums.js";
 import { extractNoteUrl, extractXhsNoteId, isSupportedXhsNoteUrl } from "../../shared/url.js";
-import { toShanghaiDateKey } from "../../shared/xhsSync.js";
+import { syncPlan, toShanghaiDateKey } from "../../shared/xhsSync.js";
 import { getAccessibleAccountIds } from "../accountAccess.js";
 
 type CurrentUser = { id: number; role: string };
@@ -44,7 +44,38 @@ const snapshotInput = z.object({
   coverClickRate: z.number().min(0).max(100).nullable().optional(),
 });
 
+function groupMetrics<T extends {noteId: number; daysSincePublish: number}>(items: T[]) {
+  const grouped = new Map<number,T[]>();
+  for(const item of items){
+    const list=grouped.get(item.noteId) ?? [];
+    list.push(item);
+    grouped.set(item.noteId,list);
+  }
+  for(const list of grouped.values())list.sort((a,b)=>a.daysSincePublish-b.daysSincePublish);
+  return grouped;
+}
+
 export const noteRouter = router({
+  managedOverview: protectedProcedure.input(z.object({accountId:z.number().optional()})).query(async ({ctx,input})=>{
+    const ids=await getAccessibleAccountIds(ctx.user);
+    const active=ids.length ? await db.select({id:accounts.id,accountName:accounts.accountName}).from(accounts)
+      .where(and(eq(accounts.status,"active"),inArray(accounts.id,ids))).orderBy(accounts.createdAt,accounts.id) : [];
+    const accountId=input.accountId ?? (ctx.user.role==="leader"?active[0]?.id:undefined);
+    if(accountId!=null&&!active.some(a=>a.id===accountId))throw new TRPCError({code:"FORBIDDEN",message:"请重新选择可用账号"});
+    if(accountId==null)return {active,accountId:null,posts:[]};
+    const rows=await db.select({id:notes.id,finalTitle:notes.finalTitle,coverImage:notes.coverImage,
+      publishedAt:notes.publishedAt,xhsNoteUrl:notes.xhsNoteUrl,syncError:notes.syncError,syncStatus:notes.syncStatus})
+      .from(notes).leftJoin(topics,eq(notes.topicId,topics.id))
+      .where(and(eq(notes.accountId,accountId),eq(notes.status,"live"),or(isNull(notes.topicId),isNull(topics.deletedAt))))
+      .orderBy(desc(notes.publishedAt),desc(notes.createdAt));
+    const metrics=groupMetrics(rows.length?await db.select({noteId:metricSnapshots.noteId,
+      daysSincePublish:metricSnapshots.daysSincePublish,coverClickRate:metricSnapshots.coverClickRate})
+      .from(metricSnapshots).where(inArray(metricSnapshots.noteId,rows.map(n=>n.id))):[]);
+    return {active,accountId,posts:rows.map(row=>{
+      const history=metrics.get(row.id)??[];
+      return {...row,metrics:history.map(({daysSincePublish})=>({daysSincePublish})),latestMetric:history.at(-1)??null};
+    })};
+  }),
   registerLinks: protectedProcedure
     .input(z.object({ accountId: z.number(), urls: z.array(z.string().min(1)).min(1).max(50) }))
     .mutation(async ({ ctx, input }) => {
@@ -148,10 +179,9 @@ export const noteRouter = router({
         .from(metricSnapshots)
         .where(inArray(metricSnapshots.noteId, noteRows.map((note) => note.id)));
 
+      const grouped = groupMetrics(allMetrics);
       return noteRows.map((note) => {
-        const metrics = allMetrics
-          .filter((metric) => metric.noteId === note.id)
-          .sort((a, b) => a.daysSincePublish - b.daysSincePublish);
+        const metrics = grouped.get(note.id) ?? [];
         return { ...note, metrics, latestMetric: metrics.at(-1) ?? null };
       });
     }),
@@ -203,24 +233,11 @@ export const noteRouter = router({
         recordedByNote.set(item.noteId, days);
       }
 
-      const now = Date.now();
-      return noteRows
-        .map((note) => {
-          const existingDays = recordedByNote.get(note.id) ?? [];
-          const age = note.publishedAt
-            ? Math.floor((now - new Date(note.publishedAt).getTime()) / 86_400_000)
-            : -1;
-          const missingDays = (SNAPSHOT_DAYS as readonly number[]).filter(
-            (day) => age >= day && !existingDays.includes(day),
-          );
-          return {
-            ...note,
-            existingDays,
-            missingDays,
-            needsMetadata: !note.publishedAt || note.syncStatus !== "synced" || !note.coverImage,
-          };
-        })
-        .filter((note) => note.needsMetadata || note.missingDays.length > 0);
+      const now = new Date();
+      return noteRows.map(note=>{
+        const existingDays = recordedByNote.get(note.id) ?? [];
+        return {...note,existingDays,...syncPlan(note,existingDays,now)};
+      }).filter(note=>note.pending);
     }),
 
   applySync: protectedProcedure

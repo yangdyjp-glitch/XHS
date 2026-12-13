@@ -23,32 +23,7 @@ const UsersPage = lazy(() => import("./pages/UsersPage.js"));
 const TypesPage = lazy(() => import("./pages/TypesPage.js"));
 const CalendarPage = lazy(() => import("./pages/CalendarPage.js"));
 
-// Prefetch page chunks after initial render so they're cached for instant navigation
-function usePrefetchRoutes() {
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      // 预取全部懒加载页面的 JS chunk，点击任意菜单都能秒开
-      import("./pages/PostsPage.js");
-      import("./pages/CalendarPage.js");
-      import("./pages/DataEntryPage.js");
-      import("./pages/DataOverviewPage.js");
-      import("./pages/ReviewPage.js");
-      import("./pages/RecommendationPage.js");
-      import("./pages/DashboardPage.js");
-      import("./pages/AccountsPage.js");
-      import("./pages/UsersPage.js");
-      import("./pages/TypesPage.js");
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, []);
-}
-
-// 数据预取暂时停用：用于排查"所有页面变慢"问题，先把预取从变量中排除，
-// 得到一个干净基线。若停用后仍慢，则说明是后端/数据库本身，与预取无关。
-// 确认基线正常后，再考虑用更克制的方式（或改为后端查询优化）重新引入。
-function usePrefetchData() {
-  // no-op
-}
+// Navigation chunks load on intent from the links actually visible to this role.
 
 function AppRoutes() {
   const { user, isLoading, isTeacher, isObserver, selectedAccountId, setSelectedAccountId } = useAuth();
@@ -112,7 +87,6 @@ function AppRoutes() {
   } else {
     content = (
       <AppShell>
-        <Prefetcher />
         <ErrorBoundary key={location}>
         <Suspense fallback={<div className="flex items-center justify-center py-20 text-muted">加载中...</div>}>
           <Switch>
@@ -146,11 +120,6 @@ function AppRoutes() {
   );
 }
 
-function Prefetcher() {
-  usePrefetchRoutes();
-  usePrefetchData();
-  return null;
-}
 
 export default function App() {
   const [queryClient] = useState(() => new QueryClient({

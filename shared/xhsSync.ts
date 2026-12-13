@@ -159,3 +159,10 @@ export function getDueSnapshotDays(publishedAt: string, existingDays: number[], 
   const existing = new Set(existingDays);
   return SNAPSHOT_DAYS.filter((day) => age >= day && !existing.has(day));
 }
+
+export function syncPlan(post: { publishedAt: Date | string | null; coverImage: string | null; syncStatus: string },
+  existingDays: number[], now = new Date()) {
+  const missingDays = post.publishedAt ? getDueSnapshotDays(new Date(post.publishedAt).toISOString(), existingDays, now) : [];
+  const needsMetadata = !post.publishedAt || post.syncStatus !== "synced" || !post.coverImage;
+  return { missingDays, needsMetadata, pending: needsMetadata || missingDays.length > 0 };
+}

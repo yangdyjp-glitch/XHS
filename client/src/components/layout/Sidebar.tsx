@@ -1,4 +1,14 @@
 import { useLocation, Link } from "wouter";
+function warmRoute(path:string) {
+  const routes:Record<string,()=>Promise<unknown>>={
+    "/":()=>import("../../pages/PostsPage.js"), "/calendar":()=>import("../../pages/CalendarPage.js"),
+    "/data-entry":()=>import("../../pages/DataEntryPage.js"), "/data-overview":()=>import("../../pages/DataOverviewPage.js"),
+    "/reviews":()=>import("../../pages/ReviewPage.js"), "/recommendations":()=>import("../../pages/RecommendationPage.js"),
+    "/dashboard":()=>import("../../pages/DashboardPage.js"), "/admin/accounts":()=>import("../../pages/AccountsPage.js"),
+    "/admin/users":()=>import("../../pages/UsersPage.js"), "/admin/types":()=>import("../../pages/TypesPage.js")
+  };
+  void routes[path]?.().catch(()=>{});
+}
 import { useAuth } from "../../hooks/useAuth.js";
 import { trpc } from "../../lib/trpc.js";
 import { cn } from "../../lib/utils.js";
@@ -108,6 +118,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
           <Link
             key={item.path}
             href={item.path}
+            onMouseEnter={()=>warmRoute(item.path)} onFocus={()=>warmRoute(item.path)}
             aria-current={isActive(item.path) ? "page" : undefined}
             onClick={onClose}
             className={cn(
@@ -141,6 +152,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
               <Link
                 key={item.path}
                 href={item.path}
+            onMouseEnter={()=>warmRoute(item.path)} onFocus={()=>warmRoute(item.path)}
             aria-current={isActive(item.path) ? "page" : undefined}
                 onClick={onClose}
                 className={cn(
