@@ -64,12 +64,14 @@ export const noteRouter = router({
     if(accountId!=null&&!active.some(a=>a.id===accountId))throw new TRPCError({code:"FORBIDDEN",message:"请重新选择可用账号"});
     if(accountId==null)return {active,accountId:null,posts:[]};
     const rows=await db.select({id:notes.id,finalTitle:notes.finalTitle,coverImage:notes.coverImage,
-      publishedAt:notes.publishedAt,xhsNoteUrl:notes.xhsNoteUrl,syncError:notes.syncError,syncStatus:notes.syncStatus})
+      publishedAt:notes.publishedAt,xhsNoteUrl:notes.xhsNoteUrl,syncError:notes.syncError,syncStatus:notes.syncStatus,lastSyncedAt:notes.lastSyncedAt})
       .from(notes).leftJoin(topics,eq(notes.topicId,topics.id))
       .where(and(eq(notes.accountId,accountId),eq(notes.status,"live"),or(isNull(notes.topicId),isNull(topics.deletedAt))))
       .orderBy(desc(notes.publishedAt),desc(notes.createdAt));
     const metrics=groupMetrics(rows.length?await db.select({noteId:metricSnapshots.noteId,
-      daysSincePublish:metricSnapshots.daysSincePublish,coverClickRate:metricSnapshots.coverClickRate})
+      daysSincePublish:metricSnapshots.daysSincePublish,coverClickRate:metricSnapshots.coverClickRate,
+      impression:metricSnapshots.impression,view:metricSnapshots.view,collect:metricSnapshots.collect,
+      likeCount:metricSnapshots.likeCount,commentCount:metricSnapshots.commentCount,shareCount:metricSnapshots.shareCount})
       .from(metricSnapshots).where(inArray(metricSnapshots.noteId,rows.map(n=>n.id))):[]);
     return {active,accountId,posts:rows.map(row=>{
       const history=metrics.get(row.id)??[];

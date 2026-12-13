@@ -1,3 +1,4 @@
+import { usePreview, Facts, Note, PeekButton } from "../components/Preview.js";
 import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { trpc } from "../lib/trpc.js";
@@ -193,6 +194,28 @@ export default function DataOverviewPage() {
     );
   };
 
+  const preview = usePreview({
+    heading:"帖子详情", rows:filteredNotes ?? [], id:n => n.id,
+    describe:note => {
+      const snap = note.metrics.find(m => m.daysSincePublish === snapshotDay);
+      return {
+        title:note.finalTitle || "标题待同步", subtitle:note.accountName ?? "", badge:"T+"+snapshotDay,
+        tabs:[
+          {label:"数据概览",body:snap ? <Facts values={[
+            ["曝光",snap.impression.toLocaleString()], ["阅读",snap.view.toLocaleString()],
+            ["收藏",snap.collect], ["点赞",snap.likeCount], ["评论",snap.commentCount], ["分享",snap.shareCount],
+            ["首图点击率",snap.coverClickRate == null ? "—" : snap.coverClickRate.toFixed(2)+"%"],
+          ]}/> : "暂无当前天数的数据"},
+          {label:"历史快照",body:note.metrics.length ? note.metrics.map(metric =>
+            <Note key={metric.daysSincePublish} label={"T+"+metric.daysSincePublish}>
+              曝光 {metric.impression.toLocaleString()} · 阅读 {metric.view.toLocaleString()} · 收藏 {metric.collect}
+            </Note>) : "暂无快照"},
+        ],
+        action:<NoteLink raw={note.xhsNoteUrl}>查看帖子</NoteLink>,
+      };
+    },
+  });
+
   return (
     <div>
       <WorkspaceHeader title="数据情况" count={filteredNotes?.length} unit="篇" scope="按发布日期与账号筛选"
@@ -217,6 +240,7 @@ export default function DataOverviewPage() {
             selected={filterAccounts}
             onChange={setFilterAccounts}
           />
+          {preview.toggle}
         </>}
       />
 
@@ -229,6 +253,7 @@ export default function DataOverviewPage() {
       )}
 
       {filteredNotes && filteredNotes.length > 0 && (
+        <div {...preview.frame}>
         <div className="card-surface overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="whitespace-nowrap">
@@ -277,11 +302,16 @@ export default function DataOverviewPage() {
                 return (
                   <tr
                     key={note.id}
-                    onClick={() => hasMultiple && setExpandedNote(isExpanded ? null : note.id)}
-                    className={`transition-colors ${hasMultiple ? "cursor-pointer" : ""} ${isExpanded ? "bg-[#EFF6FF]" : "bg-card hover:bg-[#F0F4FA]"}`}
+                    data-peek-key={note.id}
+                    onClick={e => {
+                      if ((e.target as Element).closest("[data-preview-trigger]")) return;
+                      if (hasMultiple) { e.stopPropagation(); setExpandedNote(isExpanded ? null : note.id); }
+                    }}
+                    className={`${preview.selected(note.id)} transition-colors ${hasMultiple ? "cursor-pointer" : ""} ${isExpanded ? "bg-[#EFF6FF]" : "bg-card hover:bg-[#F0F4FA]"}`}
                   >
                     <td className="px-3 py-2.5 lg:sticky lg:left-0 lg:z-10 lg:bg-inherit">
                       <div className="flex items-center gap-1.5">
+                        <PeekButton label={note.finalTitle || "笔记"} />
                         {note.accountColor && (
                           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: note.accountColor }} />
                         )}
@@ -383,6 +413,7 @@ export default function DataOverviewPage() {
             );
           })()}
         </div>
+        {preview.panel}</div>
       )}
     </div>
   );

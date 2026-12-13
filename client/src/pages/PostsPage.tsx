@@ -1,3 +1,4 @@
+import { usePreview, Facts, Note, PeekButton } from "../components/Preview.js";
 import { useSavedRow } from "../components/useSavedRow.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "../lib/trpc.js";
@@ -299,6 +300,42 @@ export default function PostsPage() {
   const canSync = agentStatus === "online" && !!selectedProfile && !!agentUrl;
   const accountName = postsQuery.data?.active.find(a => a.id === accountId)?.accountName;
   const hasFailures = rows.some(r => r.flags["同步异常"]) || progress.some(p => p.status === "error");
+  const [view, setView] = useState<"list" | "cards">("list");
+  type Post = (typeof visible)[number];
+  const status = (post: Post) => post.flags["同步异常"] ? "同步异常" :
+    post.flags["人工补录"] ? "人工补录" : post.flags["资料待补"] ? "资料待补" :
+    post.flags["到期缺数"] ? "到期缺数" : post.syncStatus === "synced" ? "已同步" : "等待自动同步";
+  const published = (post: Post) => post.publishedAt ? new Date(post.publishedAt).toLocaleString("zh-CN") : "等待同步真实发布时间";
+  const number = (n: number | null | undefined) => n == null ? "—" : n.toLocaleString("zh-CN");
+  const preview = usePreview({
+    rows:visible, id:post => post.id, heading:"帖子详情",
+    describe: post => {
+      const metric = post.latestMetric;
+      return {
+        title: post.finalTitle || "标题待同步", avatar:"帖", subtitle:accountName, badge:status(post),
+        tabs:[
+          {label:"数据概览",body:<>
+            <Facts values={[
+              ["曝光",number(metric?.impression)],["阅读",number(metric?.view)],
+              ["收藏",number(metric?.collect)],["点赞",number(metric?.likeCount)],
+              ["评论",number(metric?.commentCount)],["分享",number(metric?.shareCount)],
+              ["首图点击率",metric?.coverClickRate == null ? "—" : metric.coverClickRate.toFixed(2)+"%"],
+              ["最新快照",metric?.daysSincePublish == null ? "尚无数据" : "T+"+metric.daysSincePublish],
+            ]} />
+            <Note label="发布时间">{published(post)}</Note>
+            {post.syncError && <Note label="同步提示">{post.syncError}</Note>}
+          </>},
+          {label:"同步记录",body:<>
+            <div className="peek-log">{SNAPSHOT_DAYS.map(day =>
+              <section key={day}><small>T+{day} 天</small><p>{post.metrics.some(m => m.daysSincePublish === day) ?
+                "快照已登记" : post.missingDays.includes(day) ? "到期缺数" : post.publishedAt ? "未到采集日" : "待确认发布时间"}</p></section>)}</div>
+            <Note label="最近同步">{post.lastSyncedAt ? new Date(post.lastSyncedAt).toLocaleString("zh-CN") : "暂无同步时间"}</Note>
+          </>},
+        ],
+        action:<NoteLink raw={post.xhsNoteUrl}>查看帖子</NoteLink>,
+      };
+    },
+  });
 
   return (
     <div className="posts-page">
@@ -425,7 +462,14 @@ export default function PostsPage() {
         </div>
         <div className="posts-heading posts-order">
           <h2>{term || filter !== "全部" ? "筛选结果" : "已登记帖子"} {visible.length} 篇</h2>
-          <span>按真实发布时间排序</span>
+          <div className="post-options">
+            <span>按真实发布时间排序</span>
+            <span role="group" aria-label="帖子布局">
+              <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>列表</button>
+              <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")}>卡片</button>
+            </span>
+            {preview.toggle}
+          </div>
         </div>
         {postsQuery.error?<p role="alert">{postsQuery.error.message} <button onClick={()=>{setLeaderAccountId(null);void postsQuery.refetch();}}>重新读取</button></p>:null}
         {postsQuery.isLoading ? (
@@ -433,11 +477,43 @@ export default function PostsPage() {
         ) : visible.length === 0 ? (
           <p className="text-sm text-muted text-center py-12 font-serif italic">{rows.length?"没有符合条件的帖子":"当前账号还没有登记帖子"}</p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          <div {...preview.frame}>
+          {view === "list" ? <div className="card-surface peek-scroll">
+            <table aria-label="已登记帖子列表">
+              <thead><tr>
+                <th>帖子标题</th><th>发布时间</th><th className="amount">曝光</th><th className="amount">阅读</th>
+                <th className="amount">收藏</th><th>同步状态</th><th>数据快照</th><th className="amount">首图点击率</th><th>操作</th>
+              </tr></thead>
+              <tbody>{visible.map(post => <tr key={post.id} data-peek-key={post.id} className={preview.selected(post.id)}>
+                <td><div className="post-line">
+                  <PeekButton label={post.finalTitle || "帖子"} />
+                  <img loading="lazy" decoding="async" alt="" className={post.coverImage ? "object-cover" : "object-contain"}
+                    src={post.coverImage || compassPath("/cover-placeholder.png")} />
+                  <strong>{post.finalTitle || "标题待同步"}</strong>
+                </div></td>
+                <td>{published(post)}</td>
+                <td className="amount">{number(post.latestMetric?.impression)}</td>
+                <td className="amount">{number(post.latestMetric?.view)}</td>
+                <td className="amount">{number(post.latestMetric?.collect)}</td>
+                <td><span className={post.syncStatus === "failed" ? "text-[#991B1B]" : "text-accent"}>{status(post)}</span>
+                  {post.syncError && <p className="post-error">{post.syncError}</p>}
+                  {!!post.missingDays.length && <span className="post-missing text-accent">待补 {post.missingDays.map(day=>"T+"+day).join("、")}</span>}
+                </td>
+                <td><div className="flex gap-1">{SNAPSHOT_DAYS.map(day => <span key={day} className={"text-xs px-1.5 py-0.5 rounded-sm "+
+                  (post.metrics.some(m => m.daysSincePublish === day) ? "status-ok" : "bg-paper-alt text-muted")}>T+{day}</span>)}</div></td>
+                <td className="amount">{post.latestMetric?.coverClickRate == null ? "—" : post.latestMetric.coverClickRate.toFixed(2)+"%"}</td>
+                <td><div className="flex gap-3">
+                  <NoteLink raw={post.xhsNoteUrl} className="text-xs text-accent hover:underline">查看帖子</NoteLink>
+                  <button type="button" className="text-xs text-muted hover:text-[#991B1B]" onClick={() =>
+                    window.confirm("确定删除该帖子及其全部数据快照吗？") && deleteMutation.mutate({ id: post.id })}>删除</button>
+                </div></td>
+              </tr>)}</tbody>
+            </table>
+          </div> : <div className="post-grid grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {visible.map((post) => {
               const recorded = new Set(post.metrics.map((metric) => metric.daysSincePublish));
               return (
-                <div key={post.id} className="card-surface post-summary flex gap-3">
+                <div key={post.id} tabIndex={0} data-peek-key={post.id} className={"card-surface post-summary flex gap-3 "+preview.selected(post.id)}>
                   <img loading="lazy" decoding="async" src={post.coverImage || compassPath("/cover-placeholder.png")} alt="" className={`w-20 h-24 bg-paper-alt shrink-0 ${post.coverImage ? "object-cover" : "object-contain"}`} />
                   <div className="min-w-0 flex-1">
                     <h3 title={post.finalTitle || undefined} className="text-sm font-medium text-ink line-clamp-2">{post.finalTitle}</h3>
@@ -468,6 +544,8 @@ export default function PostsPage() {
                 </div>
               );
             })}
+          </div>}
+          {preview.panel}
           </div>
         )}
       </section>
