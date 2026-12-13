@@ -210,7 +210,7 @@ export default function RecommendationPage() {
           <div className="flex items-center gap-3">
             <h2 className="font-serif font-bold text-ink text-lg">近期事件</h2>
             <span className="text-[11px] font-mono text-muted">
-              {showAllEvents ? `共 ${upcomingEvents.length} 项` : `10天内 ${urgentEvents.length} 项`}
+              {upcomingQuery.data && (showAllEvents ? `共 ${upcomingEvents.length} 项` : `10天内 ${urgentEvents.length} 项`)}
             </span>
           </div>
           <button onClick={() => setShowAddEvent(!showAddEvent)}
@@ -249,8 +249,18 @@ export default function RecommendationPage() {
           </div>
         )}
 
+        {upcomingQuery.isPending && <p role="status" className="text-sm text-muted">加载中...</p>}
+        {upcomingQuery.isError && (
+          <p role="alert" className="text-sm text-muted">
+            {upcomingQuery.data ? "事件更新失败，仍显示上次的结果。" : "近期事件读取失败。"}
+            <button type="button" className="ml-2 text-accent hover:text-accent-deep"
+              disabled={upcomingQuery.isFetching} onClick={() => void upcomingQuery.refetch()}>重试</button>
+          </p>
+        )}
         {displayEvents.length === 0 ? (
-          <p className="text-sm text-muted font-serif italic">{upcomingEvents.length === 0 ? "加载中..." : "10天内暂无紧急事件"}</p>
+          upcomingQuery.isSuccess && <p className="text-sm text-muted font-serif italic">
+            {upcomingEvents.length === 0 ? "未来 365 天暂无事件" : "10天内暂无紧急事件"}
+          </p>
         ) : (
           <div className="space-y-3">
             {Object.entries(groupedEvents).map(([cat, events]) => (
