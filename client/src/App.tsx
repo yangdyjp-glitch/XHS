@@ -57,7 +57,7 @@ function AppRoutes() {
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-gray-400">加载中...</div>
+        <div role="status" className="desk-loading">加载中...</div>
       </div>
     );
   }
@@ -81,7 +81,7 @@ function AppRoutes() {
   if (user.mustChangePassword) {
     content = <ChangePasswordPage />;
   } else if (isTeacher && selectedAccountId && activeOwnerAccountsQuery.isPending) {
-    content = <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-400">正在确认账号状态...</div>;
+    content = <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-400"><div role="status" className="desk-loading">正在确认账号状态...</div></div>;
   } else if (isTeacher && (!selectedAccountId || !selectedAccountIsActive)) {
     // Teachers must select an account before entering the app
     content = <AccountSelectPage />;
@@ -89,7 +89,7 @@ function AppRoutes() {
     content = (
       <AppShell>
         <ErrorBoundary key={location}>
-        <Suspense fallback={<div className="flex items-center justify-center py-20 text-muted">加载中...</div>}>
+        <Suspense fallback={<div role="status" className="desk-loading">加载中...</div>}>
           <Switch>
             {!isObserver && <Route path="/" component={PostsPage} />}
             <Route path="/calendar" component={CalendarPage} />

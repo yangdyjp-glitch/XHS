@@ -77,7 +77,7 @@ export default function DashboardPage() {
   }, [data]);
 
   if (dashQuery.isLoading) {
-    return <div className="text-muted text-center py-20 font-serif text-lg">加载中...</div>;
+    return <div role="status" className="desk-loading">加载中...</div>;
   }
   if (!data) {
     return <div className="text-muted text-center py-20 font-serif text-lg">暂无数据</div>;
@@ -217,7 +217,7 @@ export default function DashboardPage() {
         </div>
 
         {rankingsQuery.isLoading ? (
-          <div className="text-muted text-center py-10 font-serif">加载中...</div>
+          <div role="status" className="desk-loading">加载中...</div>
         ) : rankings ? (
           <div className="space-y-6">
             {/* Top 5 */}

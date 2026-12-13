@@ -1,3 +1,4 @@
+import { useSavedRow } from "../components/useSavedRow.js";
 import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState } from "react";
 import { trpc } from "../lib/trpc.js";
@@ -71,18 +72,20 @@ function ColorPicker({ value, onChange, disabled }: { value: string; onChange: (
 }
 
 export default function AccountsPage() {
+  const feedback = useSavedRow();
   const utils = trpc.useUtils();
-  const { data: accounts, refetch } = trpc.account.list.useQuery();
+  const { data: accounts, isLoading, refetch } = trpc.account.list.useQuery();
   const { data: usersList } = trpc.auth.listUsers.useQuery();
   const createAccount = trpc.account.create.useMutation({
     onSuccess: () => {
       refetch();
+      feedback.confirm("created");
       setShowForm(false);
       setForm({ accountName: "", ownerId: 0, layer: "midstream", mainColor: "#1F3864", weeklyTarget: 3 });
     },
   });
   const updateAccount = trpc.account.update.useMutation({
-    onSuccess: async () => {
+    onSuccess: async (_data, input) => {
       await Promise.all([
         refetch(),
         utils.account.listActive.invalidate(),
@@ -92,6 +95,7 @@ export default function AccountsPage() {
         utils.dashboard.invalidate(),
         utils.review.invalidate(),
       ]);
+      feedback.confirm(input.id);
       setEditing(null);
     },
   });
@@ -148,6 +152,7 @@ export default function AccountsPage() {
 
   return (
     <div>
+      {feedback.confirmed && <div className="compass-saved" role="status">✓ 已保存</div>}
       <WorkspaceHeader title="账号管理" count={accounts?.length} unit="个账号" scope="小红书账号与负责人">
         <button
           onClick={() => setShowForm(!showForm)}
@@ -304,7 +309,8 @@ export default function AccountsPage() {
         </form>
       )}
 
-      <div className="card-surface overflow-x-auto">
+      {isLoading && <div role="status" className="desk-loading">正在读取列表…</div>}
+      <div className={`card-surface overflow-x-auto ${feedback.highlight("created")}`}>
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-ink">
@@ -318,7 +324,7 @@ export default function AccountsPage() {
           </thead>
           <tbody className="divide-y divide-hairline">
             {accounts?.map((acc) => (
-              <tr key={acc.id} className="hover:bg-[#F0F4FA] transition-colors">
+              <tr key={acc.id} className={`hover:bg-[#F0F4FA] transition-colors ${feedback.highlight(acc.id)}`}>
                 <td className="px-4 py-3 flex items-center gap-2">
                   <span
                     className="w-2.5 h-2.5 rounded-full inline-block shrink-0"

@@ -1,10 +1,12 @@
+import { useSavedRow } from "../components/useSavedRow.js";
 import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState } from "react";
 import { trpc } from "../lib/trpc.js";
 
 export default function TypesPage() {
+  const feedback = useSavedRow();
   const typesQuery = trpc.topic.listTypesWithCount.useQuery(undefined, { refetchOnWindowFocus: false });
-  const renameMutation = trpc.topic.renameType.useMutation({ onSuccess: () => typesQuery.refetch() });
+  const renameMutation = trpc.topic.renameType.useMutation({ onSuccess: async (_data, input) => { await typesQuery.refetch(); feedback.confirm(input.newType); } });
   const deleteMutation = trpc.topic.deleteType.useMutation({ onSuccess: () => typesQuery.refetch() });
 
   const [editingType, setEditingType] = useState<string | null>(null);
@@ -41,10 +43,11 @@ export default function TypesPage() {
 
   return (
     <div>
+      {feedback.confirmed && <div className="compass-saved" role="status">✓ 已保存</div>}
       <WorkspaceHeader title="类型管理" count={typesQuery.data ? types.length : undefined} unit="个类型" scope="选题分类" />
 
       {typesQuery.isLoading && (
-        <div className="text-muted text-center py-20 font-serif italic">加载中...</div>
+        <div role="status" className="desk-loading">加载中...</div>
       )}
 
       {types.length === 0 && !typesQuery.isLoading && (
@@ -62,7 +65,7 @@ export default function TypesPage() {
           </thead>
           <tbody className="divide-y divide-hairline">
             {types.map((t) => (
-              <tr key={t.topicType} className="hover:bg-[#F0F4FA] transition-colors">
+              <tr key={t.topicType} className={`hover:bg-[#F0F4FA] transition-colors ${feedback.highlight(t.topicType)}`}>
                 <td className="px-4 py-3">
                   {editingType === t.topicType ? (
                     <div className="flex items-center gap-2">

@@ -221,7 +221,7 @@ export default function DataOverviewPage() {
       />
 
       {notesQuery.isLoading && (
-        <p className="text-sm text-muted font-serif italic py-10 text-center">加载中...</p>
+        <p role="status" className="desk-loading">加载中...</p>
       )}
 
       {filteredNotes?.length === 0 && (

@@ -1,0 +1,83 @@
+/* Keep the display face for headings. Use local UI fonts for working text. */
+:root {
+  --desk-ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Yu Gothic UI", system-ui, sans-serif;
+  --desk-title: "Noto Serif SC Variable", "Noto Serif SC", "Group Serif", "Songti SC", SimSun, serif;
+}
+body {
+  font-family: var(--desk-ui);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+body :is(input,textarea,button,select,table) {
+  font-family: var(--desk-ui);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+body :is(h1,h2,h3) { font-family: var(--desk-title); }
+body :is(td,th,time,output,strong,.mono-data) { font-variant-numeric: lining-nums tabular-nums; }
+body :is(code,pre,kbd) { font-family: Consolas,monospace; }
+
+/* A short initial delay avoids a flash when the result is already cached. */
+.desk-loading {
+  color: #536a79;
+  font: 14px/1.55 var(--desk-ui);
+  text-align: center;
+  padding: 24px 12px;
+}
+.desk-loading::before {
+  content: "";
+  display: block;
+  width: min(100%, 720px);
+  height: 112px;
+  margin: 0 auto 16px;
+  border-radius: 6px;
+  --bar: linear-gradient(#d7e1e5 0 0);
+  background:
+    var(--bar) left 6px / 33% 14px,
+    var(--bar) left 43px / 17% 10px, var(--bar) 35% 43px / 27% 10px, var(--bar) right 43px / 32% 10px,
+    var(--bar) left 69px / 14% 10px, var(--bar) 38% 69px / 21% 10px, var(--bar) right 69px / 32% 10px,
+    var(--bar) left 95px / 17% 10px, var(--bar) 35% 95px / 27% 10px, var(--bar) right 95px / 24% 10px;
+  background-repeat: no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .desk-loading::before { animation: desk-wait 1.25s ease-in-out .16s 3 alternate both; }
+  .desk-saved:not(tr), tr.desk-saved > td { animation: desk-confirm .74s ease-out; }
+  .desk-saved.again:not(tr), tr.desk-saved.again > td { animation-name: desk-confirm-again; }
+}
+@keyframes desk-wait { 0% { opacity:.34 } 100% { opacity:.9 } }
+@keyframes desk-confirm { 0%,24% { background-color:#dff3e8; } }
+@keyframes desk-confirm-again { 0%,24% { background-color:#dff3e8; } }
+@media (prefers-reduced-motion: reduce) {
+  .desk-loading::before { opacity:.68; }
+  body :is(button, [role="button"], [role="tab"], .tab, select, .ant-tabs-ink-bar) { transition-duration:0s !important; }
+}
+@keyframes desk-switch { from { opacity:.78; } to { opacity:1; } }
+
+.compass-saved {
+  position: fixed;
+  z-index: 50;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background:#165c49;
+  border-radius:6px;
+  padding:9px 18px;
+  color:white;
+  pointer-events:none;
+}
+body .ty-compass, body .compass-auth {
+  --font-sans:var(--desk-ui); --font-serif:var(--desk-title); --account-font:var(--desk-ui);
+  font-family:var(--desk-ui);
+}
+.ty-compass :is(.ty-compass-rail a,.ty-compass-rail button,.ty-desk-bar,.ty-month-head span,.font-mono,.eyebrow,.mono-data,.font-serif:not(h1,h2,h3),.ty-cal-note) { font-family:var(--desk-ui); }
+.ty-compass :is(.ty-compass-badge strong,.ty-calendar h1) { font-family:var(--desk-title); }
+.ty-compass .compass-title strong, .ty-compass .kpi-value,.ty-compass .posts-page .mono-data, .ty-compass .posts-page h1 strong {
+  font-family:var(--desk-ui); font-variant-numeric:lining-nums tabular-nums;
+}
+@media(prefers-reduced-motion:no-preference) {
+  .ty-compass :is(.compass-filters button,.posts-page button,.ty-month-nav button,.card-surface[role=button],select) {
+    transition:color .14s,background-color .14s,border-color .14s;
+  }
+  .ty-compass :is(button[aria-pressed=true],.compass-filters button.bg-ink) { animation:desk-switch .15s ease-out; }
+}
+body .ty-account { --account-font:var(--desk-ui); }
+.ty-compass .compass-workspace .kpi-value, .ty-compass .posts-identity strong,
+.ty-compass .compass-workspace :is(.font-sans,.status-pill) { font-family:var(--desk-ui); font-variant-numeric:lining-nums tabular-nums; }

@@ -1,3 +1,4 @@
+import { useSavedRow } from "../components/useSavedRow.js";
 import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useEffect, useState, useMemo } from "react";
 import { trpc } from "../lib/trpc.js";
@@ -46,6 +47,7 @@ function getRecentMonths(count = 12) {
 }
 
 export default function ReviewPage() {
+  const feedback = useSavedRow();
   const { isLeader, isTeacher } = useAuth();
   // Teachers can only use monthly reports
   const [tab, setTab] = useState<"weekly" | "monthly">(isTeacher ? "monthly" : "weekly");
@@ -84,6 +86,7 @@ export default function ReviewPage() {
     onSuccess: (data) => {
       reviewsQuery.refetch();
       setSelectedReview(data.review.id);
+      feedback.confirm(data.review.id);
     },
   });
   const deleteMutation = trpc.review.delete.useMutation({
@@ -105,6 +108,7 @@ export default function ReviewPage() {
   const analyzeMutation = trpc.review.aiAnalyze.useMutation({
     onSuccess: (_data, variables) => {
       utils.review.getById.invalidate({ id: variables.reviewId });
+      feedback.confirm(variables.reviewId);
     },
     onSettled: () => {
       setAnalyzingReviewId(null);
@@ -176,7 +180,7 @@ export default function ReviewPage() {
         {/* Report List */}
         <div className="md:col-span-1 space-y-2">
           <h2 className="compass-subhead">历史报告</h2>
-          {reviewsQuery.isLoading && <p className="text-sm text-muted font-serif italic">加载中...</p>}
+          {reviewsQuery.isLoading && <p role="status" className="desk-loading">加载中...</p>}
           {reviewsQuery.data?.length === 0 && <p className="text-sm text-muted font-serif italic">暂无报告</p>}
           {reviewsQuery.data?.map((r) => (
             <div
@@ -186,7 +190,7 @@ export default function ReviewPage() {
                 if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedReview(r.id); }
               }}
               onClick={() => setSelectedReview(r.id)}
-              className={`card-surface p-3 cursor-pointer text-sm transition-colors ${
+              className={`card-surface ${feedback.highlight(r.id)} p-3 cursor-pointer text-sm transition-colors ${
                 selectedReview === r.id ? "border-accent bg-[#EFF6FF]" : "hover:bg-[#F0F4FA]"
               }`}
             >
@@ -220,7 +224,7 @@ export default function ReviewPage() {
               {reviewsQuery.data?.length ? "选择一份报告查看详情" : "点击右上角按钮生成第一份报告"}
             </div>
           ) : detailQuery.isLoading ? (
-            <div className="text-muted text-center py-20 font-serif italic">加载中...</div>
+            <div role="status" className="desk-loading">加载中...</div>
           ) : review ? (
             <div className="space-y-5">
               {/* Header */}

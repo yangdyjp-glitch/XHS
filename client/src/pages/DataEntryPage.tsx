@@ -1,3 +1,4 @@
+import { useSavedRow } from "../components/useSavedRow.js";
 import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState, useEffect } from "react";
 import { trpc } from "../lib/trpc.js";
@@ -25,13 +26,16 @@ function getAvailableSnapshots(publishedAt: string | Date): number[] {
 }
 
 export default function DataEntryPage() {
+  const feedback = useSavedRow();
   const notesQuery = trpc.note.listForDataEntry.useQuery(undefined, { staleTime: 0, refetchOnWindowFocus: true });
   const [selectedNote, setSelectedNote] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<number>(1);
   const [form, setForm] = useState({
     impression: "", view: "", likeCount: "", collect: "", commentCount: "", shareCount: "", coverClickRate: "", notes: "",
   });
-  const [saveMsg, setSaveMsg] = useState("");
+  const [updated, setUpdated] = useState(false);
+  const feedbackKey = (id: number, day: number) => id + "/" + day;
+  const saved = selectedNote ? feedback.highlight(feedbackKey(selectedNote, selectedDay)) : "";
   const [collapsed, setCollapsed] = useState(false);
 
   const metricsQuery = trpc.metric.listByNote.useQuery(
@@ -39,10 +43,10 @@ export default function DataEntryPage() {
     { enabled: !!selectedNote, refetchOnWindowFocus: false }
   );
   const upsertMutation = trpc.metric.upsert.useMutation({
-    onSuccess: async (data) => {
-      setSaveMsg(data.updated ? "已更新" : "已保存");
+    onSuccess: async (data, input) => {
+      setUpdated(data.updated);
       await Promise.all([metricsQuery.refetch(), notesQuery.refetch()]);
-      setTimeout(() => setSaveMsg(""), 2000);
+      feedback.confirm(feedbackKey(input.noteId, input.daysSincePublish));
     },
   });
 
@@ -86,7 +90,6 @@ export default function DataEntryPage() {
     setSelectedNote(noteId);
     setSelectedDay(firstMissingDueDay ?? 1);
     setForm({ impression: "", view: "", likeCount: "", collect: "", commentCount: "", shareCount: "", coverClickRate: "", notes: "" });
-    setSaveMsg("");
     setCollapsed(false);
   };
 
@@ -127,7 +130,7 @@ export default function DataEntryPage() {
         <div className="md:col-span-1">
           <h2 className="compass-subhead">选择帖子</h2>
           <div className="space-y-2 entry-notes overflow-y-auto">
-            {notesQuery.isLoading && <p className="text-sm text-muted font-serif italic">加载中...</p>}
+            {notesQuery.isLoading && <p role="status" className="desk-loading">加载中...</p>}
             {notesQuery.data?.length === 0 && (
               <p className="text-sm text-muted font-serif italic">暂无可录入数据的帖子</p>
             )}
@@ -215,7 +218,7 @@ export default function DataEntryPage() {
                 </button>
               </div>
 
-              <div className="card-surface p-5">
+              <div className={`card-surface p-5 ${upsertMutation.isSuccess ? saved : ""}`}>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                   {METRIC_FIELDS.map((f) => (
                     <div key={f.key}>
@@ -253,9 +256,9 @@ export default function DataEntryPage() {
                   >
                     {upsertMutation.isPending ? "保存中..." : "保存数据"}
                   </button>
-                  {saveMsg && <span className="text-sm text-[#166534] font-medium">{saveMsg}</span>}
+                  {upsertMutation.isSuccess && saved && <span role="status" className="text-sm text-[#166534] font-medium">✓ {updated ? "已更新" : "已保存"}</span>}
                   {upsertMutation.isError && (
-                    <span className="text-sm text-[#991B1B]">{upsertMutation.error?.message || "保存失败"}</span>
+                    <span role="alert" className="text-sm text-[#991B1B]">{upsertMutation.error?.message || "保存失败"}</span>
                   )}
                 </div>
               </div>

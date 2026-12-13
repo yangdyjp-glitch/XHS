@@ -1,3 +1,4 @@
+import { useSavedRow } from "../components/useSavedRow.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "../lib/trpc.js";
 import { compassPath, fetchCompass, inPortal } from "../lib/module-path.js";
@@ -35,6 +36,7 @@ async function uploadCover(cover?: { mimeType?: string; base64?: string } | null
 }
 
 export default function PostsPage() {
+  const feedback = useSavedRow();
   const { isTeacher, selectedAccountId } = useAuth();
   const utils = trpc.useUtils();
   const [leaderAccountId, setLeaderAccountId] = useState<number | null>(null);
@@ -271,6 +273,7 @@ export default function PostsPage() {
       setReceipt([`新增 ${result.createdCount} 篇，已存在 ${existing} 篇，无效 ${invalid} 条，批内重复 ${ignored} 条。`,
         ...result.results.filter(item=>item.status!=="created").map(item=>item.raw+" · "+item.message)]);
       if(result.createdCount>0){
+        feedback.confirm(accountId);
         await postsQuery.refetch();
         await runSync();
       }
@@ -349,7 +352,7 @@ export default function PostsPage() {
             {registerOpen && <button onClick={handleRegister} disabled={!accountId || busy} className="posts-button primary">
               {registerMutation.isPending ? "保存中…" : canSync ? "保存并自动同步" : "保存链接"}
             </button>}
-            {receipt.length > 0 && <span>{receipt[0]}</span>}
+            {receipt.length > 0 && <span className={accountId ? feedback.highlight(accountId) : ""}>{receipt[0]}</span>}
             {message && <span>{message}</span>}
           </div>
           {receipt.length > 1 && <div className="registration-issues">
@@ -426,7 +429,7 @@ export default function PostsPage() {
         </div>
         {postsQuery.error?<p role="alert">{postsQuery.error.message} <button onClick={()=>{setLeaderAccountId(null);void postsQuery.refetch();}}>重新读取</button></p>:null}
         {postsQuery.isLoading ? (
-          <p className="text-sm text-muted text-center py-12 font-serif italic">加载中…</p>
+          <p role="status" className="desk-loading">加载中…</p>
         ) : visible.length === 0 ? (
           <p className="text-sm text-muted text-center py-12 font-serif italic">{rows.length?"没有符合条件的帖子":"当前账号还没有登记帖子"}</p>
         ) : (

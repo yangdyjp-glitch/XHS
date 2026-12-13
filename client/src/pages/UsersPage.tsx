@@ -1,3 +1,4 @@
+import { useSavedRow } from "../components/useSavedRow.js";
 import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState } from "react";
 import { trpc } from "../lib/trpc.js";
@@ -61,8 +62,9 @@ function AccountAssignmentPicker({
 }
 
 export default function UsersPage() {
+  const feedback = useSavedRow();
   const { user: currentUser } = useAuth();
-  const { data: usersList, refetch } = trpc.auth.listUsers.useQuery();
+  const { data: usersList, isLoading, refetch } = trpc.auth.listUsers.useQuery();
   const accountsQuery = trpc.account.listActive.useQuery();
   const impersonate = trpc.auth.impersonate.useMutation({
     onSuccess: () => window.location.assign(compassPath("/")),
@@ -71,12 +73,13 @@ export default function UsersPage() {
   const createUser = trpc.auth.createUser.useMutation({
     onSuccess: () => {
       refetch();
+      feedback.confirm("created");
       setShowForm(false);
       setForm({ name: "", email: "", role: "teacher", initialPassword: "", accountIds: [] });
     },
   });
   const updateUser = trpc.auth.updateUser.useMutation({
-    onSuccess: () => { refetch(); setEditing(null); },
+    onSuccess: (_data, input) => { feedback.confirm(input.id); refetch(); setEditing(null); },
   });
   const deleteUser = trpc.auth.deleteUser.useMutation({ onSuccess: () => refetch() });
   const resetPassword = trpc.auth.resetPassword.useMutation();
@@ -143,6 +146,7 @@ export default function UsersPage() {
 
   return (
     <div>
+      {feedback.confirmed && <div className="compass-saved" role="status">✓ 已保存</div>}
       <WorkspaceHeader title="用户管理" count={usersList?.length} unit="人" scope={inPortal ? "TYAI 成员与账号分配" : "本地成员与权限"}>
         {inPortal ? (
           <a href="/admin" className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft">
@@ -293,7 +297,8 @@ export default function UsersPage() {
         </form>
       )}
 
-      <div className="card-surface overflow-x-auto">
+      {isLoading && <div role="status" className="desk-loading">正在读取列表…</div>}
+      <div className={`card-surface overflow-x-auto ${feedback.highlight("created")}`}>
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-ink">
@@ -308,7 +313,7 @@ export default function UsersPage() {
           </thead>
           <tbody className="divide-y divide-hairline">
             {usersList?.map((u) => (
-              <tr key={u.id} className="hover:bg-[#F0F4FA] transition-colors">
+              <tr key={u.id} className={`hover:bg-[#F0F4FA] transition-colors ${feedback.highlight(u.id)}`}>
                 <td className="px-4 py-3 font-medium text-ink">{u.name}</td>
                 <td className="px-4 py-3 font-mono text-xs text-ink-soft">{u.email}</td>
                 <td className="px-4 py-3">

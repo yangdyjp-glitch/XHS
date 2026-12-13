@@ -1,3 +1,4 @@
+import { useSavedRow } from "../components/useSavedRow.js";
 import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState, useEffect } from "react";
 import { trpc } from "../lib/trpc.js";
@@ -39,6 +40,7 @@ const CATEGORY_STYLE: Record<string, string> = {
 };
 
 export default function RecommendationPage() {
+  const feedback = useSavedRow();
   const { isTeacher, selectedAccountId } = useAuth();
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null);
   const [showAddEvent, setShowAddEvent] = useState(false);
@@ -58,7 +60,7 @@ export default function RecommendationPage() {
   const upcomingQuery = trpc.event.upcoming.useQuery({ days: 365 }, { refetchOnWindowFocus: false });
   const rejectedTitlesQuery = trpc.review.listRejectedTitles.useQuery(undefined, { refetchOnWindowFocus: false });
   const createEventMutation = trpc.event.create.useMutation({
-    onSuccess: () => { setShowAddEvent(false); setEventForm({ title: "", eventDate: "", category: "other" }); utils.event.upcoming.invalidate(); },
+    onSuccess: () => { feedback.confirm("event"); setShowAddEvent(false); setEventForm({ title: "", eventDate: "", category: "other" }); utils.event.upcoming.invalidate(); },
   });
   const deleteEventMutation = trpc.event.delete.useMutation({
     onMutate: async ({ id }) => {
@@ -169,6 +171,7 @@ export default function RecommendationPage() {
 
   return (
     <div className="compass-topics">
+      {feedback.confirmed && <div className="compass-saved" role="status">✓ 已保存</div>}
       <WorkspaceHeader title="选题库" count={visibleRecs.length} unit="条推荐" scope="选题建议仅作为知识参考，不参与帖子发布流程。">
         {reviewsQuery.data && reviewsQuery.data.length > 0 && (
           <Dropdown
@@ -195,7 +198,7 @@ export default function RecommendationPage() {
       </WorkspaceHeader>
 
       {/* Calendar Events */}
-      <div className="card-surface p-5">
+      <div className={`card-surface p-5 ${feedback.highlight("event")}`}>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3">
             <h2 className="font-serif font-bold text-ink text-lg">近期事件</h2>
@@ -239,7 +242,7 @@ export default function RecommendationPage() {
           </div>
         )}
 
-        {upcomingQuery.isPending && <p role="status" className="text-sm text-muted">加载中...</p>}
+        {upcomingQuery.isPending && <p role="status" className="desk-loading">加载中...</p>}
         {upcomingQuery.isError && (
           <p role="alert" className="text-sm text-muted">
             {upcomingQuery.data ? "事件更新失败，仍显示上次的结果。" : "近期事件读取失败。"}
