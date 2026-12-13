@@ -9,7 +9,7 @@ export interface TyaiIdentity {
   name?: string;
   sid?: string;
   overview?: { start: string; end: string };
-  phase?: 'prepare' | 'apply';
+  phase?: 'prepare' | 'apply' | 'disable';
 }
 
 /** Railway supplies only the portal's public verification key to business modules. */

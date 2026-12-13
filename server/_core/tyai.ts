@@ -13,7 +13,14 @@ const roles = new Set(["teacher","leader","observer"]);
 const issue=(status:number,message:string)=>Object.assign(new Error(message),{status});
 async function manage(claim:TyaiIdentity|null) {
   if(claim?.kind==="directory")return {accounts:await db.select(fields).from(users).orderBy(users.email)};
-  if(claim?.kind!=="provision"||!roles.has(claim.role||"")||!claim.name)throw issue(403,"需要平台授权");
+  if(claim?.kind!=="provision"||!roles.has(claim.role||""))throw issue(403,"需要平台授权");
+  if(claim.phase==="disable"){
+    const id=Number(claim.local);
+    if(!Number.isSafeInteger(id)||id<=0||String(id)!==claim.local)throw issue(403,"缺少有效的绑定账号");
+    await db.update(users).set({isActive:false}).where(eq(users.id,id));
+    return {id:claim.local,disabled:true};
+  }
+  if(!claim.name)throw issue(403,"需要平台授权");
   const role=claim.role!;
   if(claim.local){
     const where=and(eq(users.id,Number(claim.local)),eq(users.isActive,true));
