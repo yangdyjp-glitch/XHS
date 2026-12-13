@@ -1,3 +1,4 @@
+import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState, useEffect } from "react";
 import { trpc } from "../lib/trpc.js";
 import { SNAPSHOT_DAYS } from "@shared/enums.js";
@@ -119,19 +120,13 @@ export default function DataEntryPage() {
 
   return (
     <div>
-      {/* Editorial Header */}
-      <div className="mb-6">
-        <p className="eyebrow mb-1">DATA ENTRY</p>
-        <h1 className="editorial-heading text-[28px] leading-tight">数据录入</h1>
-        <p className="text-sm text-muted mt-1">仅显示已到填写时间、但尚未完成数据录入的帖子。</p>
-        <div className="h-[1.5px] bg-ink mt-3" />
-      </div>
+      <WorkspaceHeader title="数据录入" count={notesQuery.data?.filter(note => note.publishedAt).length} unit="篇" scope="仅显示已到填写时间、但尚未完成数据录入的帖子。" />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Note list */}
         <div className="md:col-span-1">
-          <p className="eyebrow mb-2">SELECT NOTE</p>
-          <div className="space-y-2 max-h-[70vh] overflow-y-auto">
+          <h2 className="compass-subhead">选择帖子</h2>
+          <div className="space-y-2 entry-notes overflow-y-auto">
             {notesQuery.isLoading && <p className="text-sm text-muted font-serif italic">加载中...</p>}
             {notesQuery.data?.length === 0 && (
               <p className="text-sm text-muted font-serif italic">暂无可录入数据的帖子</p>
@@ -142,6 +137,10 @@ export default function DataEntryPage() {
               return (
                 <div
                   key={n.id}
+                  role="button" tabIndex={0} aria-pressed={selectedNote === n.id}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); handleSelectNote(n.id); }
+                  }}
                   onClick={() => handleSelectNote(n.id)}
                   className={`card-surface p-3 cursor-pointer transition-colors ${
                     selectedNote === n.id ? "border-accent bg-[#EFF6FF]" : "hover:bg-[#F0F4FA]"

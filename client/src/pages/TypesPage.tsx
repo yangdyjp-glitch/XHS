@@ -1,3 +1,4 @@
+import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState } from "react";
 import { trpc } from "../lib/trpc.js";
 
@@ -40,18 +41,7 @@ export default function TypesPage() {
 
   return (
     <div>
-      <div className="mb-6">
-        <div className="flex items-end justify-between mb-3">
-          <div>
-            <p className="eyebrow mb-1">ADMIN</p>
-            <h1 className="editorial-heading text-[28px] leading-tight">类型管理</h1>
-          </div>
-          <span className="mono-data text-muted">
-            共 {types.length} 个类型
-          </span>
-        </div>
-        <div className="h-[1.5px] bg-ink" />
-      </div>
+      <WorkspaceHeader title="类型管理" count={typesQuery.data ? types.length : undefined} unit="个类型" scope="选题分类" />
 
       {typesQuery.isLoading && (
         <div className="text-muted text-center py-20 font-serif italic">加载中...</div>

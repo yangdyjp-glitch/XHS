@@ -1,3 +1,4 @@
+import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState, useEffect } from "react";
 import { trpc } from "../lib/trpc.js";
 import { useAuth } from "../hooks/useAuth.js";
@@ -167,42 +168,31 @@ export default function RecommendationPage() {
   }
 
   return (
-    <div className="space-y-8">
-      {/* Editorial Header */}
-      <div>
-        <div className="flex items-end justify-between mb-3">
-          <div>
-            <p className="eyebrow mb-1">RECOMMEND</p>
-            <h1 className="editorial-heading text-[28px] leading-tight">选题库</h1>
-            <p className="text-sm text-muted mt-1">选题建议仅作为知识参考，不参与帖子发布流程。</p>
-          </div>
-          <div className="flex items-center gap-3">
-            {reviewsQuery.data && reviewsQuery.data.length > 0 && (
-              <Dropdown
-                value={selectedReviewId ? String(selectedReviewId) : ""}
-                onChange={(v) => setSelectedReviewId(v ? Number(v) : null)}
-                placeholder="选择报告（可选）"
-                className="w-72"
-                options={[
-                  { value: "", label: "不基于报告" },
-                  ...reviewsQuery.data.map((r) => ({
-                    value: String(r.id),
-                    label: `${r.reviewType === "weekly" ? "周报" : "月报"} ${r.periodStart}~${r.periodEnd} · ${scopeLabel(r)}`,
-                  })),
-                ]}
-              />
-            )}
-            <button
-              onClick={handleGenerate}
-              disabled={recommendMutation.isPending}
-              className="bg-ink text-card px-4 py-1.5 text-sm rounded-full hover:bg-ink-soft disabled:opacity-50"
-            >
-              {recommendMutation.isPending ? "AI 生成中..." : "AI 生成推荐"}
-            </button>
-          </div>
-        </div>
-        <div className="h-[1.5px] bg-ink" />
-      </div>
+    <div className="compass-topics">
+      <WorkspaceHeader title="选题库" count={visibleRecs.length} unit="条推荐" scope="选题建议仅作为知识参考，不参与帖子发布流程。">
+        {reviewsQuery.data && reviewsQuery.data.length > 0 && (
+          <Dropdown
+            value={selectedReviewId ? String(selectedReviewId) : ""}
+            onChange={(v) => setSelectedReviewId(v ? Number(v) : null)}
+            placeholder="选择报告（可选）"
+            className="w-72"
+            options={[
+              { value: "", label: "不基于报告" },
+              ...reviewsQuery.data.map((r) => ({
+                value: String(r.id),
+                label: `${r.reviewType === "weekly" ? "周报" : "月报"} ${r.periodStart}~${r.periodEnd} · ${scopeLabel(r)}`,
+              })),
+            ]}
+          />
+        )}
+        <button
+          onClick={handleGenerate}
+          disabled={recommendMutation.isPending}
+          className="bg-ink text-card px-4 py-1.5 text-sm rounded-full hover:bg-ink-soft disabled:opacity-50"
+        >
+          {recommendMutation.isPending ? "AI 生成中..." : "AI 生成推荐"}
+        </button>
+      </WorkspaceHeader>
 
       {/* Calendar Events */}
       <div className="card-surface p-5">

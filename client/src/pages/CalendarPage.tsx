@@ -1,3 +1,4 @@
+import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useMemo, useState } from "react";
 import { trpc } from "../lib/trpc.js";
 import { useAuth } from "../hooks/useAuth.js";
@@ -64,13 +65,13 @@ export default function CalendarPage() {
   const tone = (name: string) => ["guide","life","apply"][Math.max(0,allAccounts.indexOf(name)) % 3];
   return (
     <div className="ty-calendar">
-      <header className="ty-cal-head"><div><h1>真实发布日历</h1><p>Publishing calendar <span>发布时间来自小红书创作者后台</span></p></div>
+      <WorkspaceHeader title="真实发布日历" count={postsQuery.data ? visible.length : undefined} unit="篇笔记" scope="发布时间来自小红书创作者后台">
         <div className="ty-month-nav"><button aria-label="上个月" onClick={goPrevious}><GroupIcon name="ChevronLeft" size={15}/>上个月</button>
           <button onClick={() => { setYear(now.getFullYear()); setMonth(now.getMonth()); }}>今天</button>
           <button aria-label="下个月" onClick={goNext}>下个月<GroupIcon name="ChevronRight" size={15}/></button></div>
-      </header>
+      </WorkspaceHeader>
       <section className="ty-month-panel" aria-label="月度发布日历">
-        <div className="ty-month-head"><h2>{year} 年 {month + 1} 月</h2><span>{postsQuery.isLoading ? "读取中…" : visible.length+" 篇笔记"}</span>
+        <div className="ty-month-head"><h2>{year} 年 {month + 1} 月</h2>{postsQuery.isLoading && <span>读取中…</span>}
           {accounts.length>0 && <div className="ty-legend" aria-label="账号图例">{accounts.slice(0,4).map(name=><span key={name} className={tone(name)}><i/>{name}</span>)}{accounts.length>4&&<span title={accounts.slice(4).join("、")}>另 {accounts.length-4} 个账号</span>}</div>}
         </div>
         <div className="ty-week grid grid-cols-7">

@@ -26,7 +26,7 @@ export default function AccountSelectPage() {
   if (singleAccountId !== null) return null;
 
   return (
-    <div className="min-h-screen bg-paper flex items-center justify-center px-4">
+    <div className="compass-auth min-h-screen bg-paper flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <h1 className="font-serif text-[28px] font-bold text-ink">矩阵罗盘</h1>
@@ -37,7 +37,7 @@ export default function AccountSelectPage() {
 
         <div className="card-surface p-6">
           <p className="eyebrow mb-1">ACCOUNT</p>
-          <h2 className="font-serif font-bold text-lg text-ink mb-1">选择工作账号</h2>
+          <h2 className="font-serif font-bold text-lg text-ink mb-1">选择工作账号 {accountsQuery.data && <span className="account-count">{accounts.length} 个</span>}</h2>
           <p className="text-sm text-muted mb-5">
             你好，{user?.name}。请选择要操作的小红书账号：
           </p>

@@ -7,7 +7,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [location] = useLocation();
-  const labels: Record<string,string>={"/":"帖子管理","/calendar":"发布日历","/data-entry":"数据录入","/data-overview":"数据情况","/reviews":"复盘报告","/topics":"选题库","/dashboard":"矩阵总览","/admin/accounts":"账号管理","/admin/users":"用户管理","/admin/types":"类型管理"};
+  const labels: Record<string,string>={"/":"帖子管理","/calendar":"发布日历","/data-entry":"数据录入","/data-overview":"数据情况","/reviews":"复盘报告","/recommendations":"选题库","/topics":"选题库","/dashboard":"矩阵总览","/admin/accounts":"账号管理","/admin/users":"用户管理","/admin/types":"类型管理"};
   return (
     <div className="ty-compass bg-paper flex min-h-screen">
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
@@ -27,7 +27,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <h1 className="ml-3 text-sm font-serif font-bold text-white">矩阵罗盘</h1>
         </header>
 
-        <main className="flex-1">
+        <main className={location === "/" ? "flex-1" : "flex-1 compass-workspace"}>
           <div className="ty-content max-w-content mx-auto px-5 lg:px-10 py-6 lg:py-8">
             {children}
           </div>

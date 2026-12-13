@@ -1,3 +1,4 @@
+import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useEffect, useState } from "react";
 import { trpc } from "../lib/trpc.js";
 import { ACCOUNT_LAYER } from "@shared/enums.js";
@@ -110,32 +111,26 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="space-y-10">
-      {/* Editorial Header */}
-      <div>
-        <p className="eyebrow mb-2">总览</p>
-        <div className="flex items-end justify-between gap-4 flex-wrap">
-          <h1 className="editorial-heading text-[36px] leading-tight">矩阵总览</h1>
-          <div className="flex items-center gap-3 flex-wrap justify-end">
-            <Dropdown
-              value={period}
-              onChange={(value) => setPeriod(value as DashboardPeriod)}
-              className="w-32"
-              options={PERIOD_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-            />
-            <AccountFilter
-              accounts={accounts}
-              selected={selectedAccounts}
-              onChange={setSelectedAccounts}
-              widthClass="w-72"
-            />
-            <span className="mono-data text-muted hidden lg:inline">
-              数据快照 · {selectedPeriod.label} · {new Date().toLocaleDateString("zh-CN")}
-            </span>
-          </div>
-        </div>
-        <div className="h-[1.5px] bg-ink mt-3" />
-      </div>
+    <div className="compass-dashboard">
+      <WorkspaceHeader title="矩阵总览" count={shownAccounts.length} unit="个账号" scope={selectedPeriod.label}
+        filters={<>
+          <Dropdown
+            value={period}
+            onChange={(value) => setPeriod(value as DashboardPeriod)}
+            className="w-32"
+            options={PERIOD_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+          />
+          <AccountFilter
+            accounts={accounts}
+            selected={selectedAccounts}
+            onChange={setSelectedAccounts}
+            widthClass="w-72"
+          />
+          <span className="compass-as-of">
+            数据快照 · {selectedPeriod.label} · {new Date().toLocaleDateString("zh-CN")}
+          </span>
+        </>}
+      />
 
       {/* KPI Row */}
       <div className="card-surface">
@@ -157,15 +152,15 @@ export default function DashboardPage() {
 
       {/* Account Health Grid */}
       <div>
-        <p className="eyebrow mb-3">账号健康度</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-hairline card-surface overflow-hidden">
+        <h2 className="compass-subhead">账号健康度</h2>
+        <div className="compass-accounts">
           {shownAccounts.map((acct) => {
             const health = HEALTH_LABEL[acct.health] || HEALTH_LABEL.green;
             const periodPublished = acct.periodPublished ?? acct.weekPublished;
             const periodTarget = acct.periodTarget ?? (acct.weeklyTarget || 3);
             const pct = Math.min(100, (periodPublished / periodTarget) * 100);
             return (
-              <div key={acct.id} className="bg-card p-5">
+              <div key={acct.id} className="card-surface p-5">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full ${HEALTH_DOT[acct.health]}`} />

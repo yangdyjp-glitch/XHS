@@ -1,0 +1,71 @@
+/* Use the same title, count and action rhythm as the main directory. */
+:root {
+  --desk-ink: #192d3a;
+  --desk-meta: #516676;
+  --desk-line: #dbe3e7;
+  --desk-ui: "Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Yu Gothic UI",sans-serif;
+  --desk-title: "Noto Serif SC Variable","Noto Serif SC",SimSun,serif;
+}
+.compass-workspace, .compass-auth { --ocean: #1b4b78; --mist: #f2f6fa; font-family:var(--desk-ui); }
+.compass-head { margin-bottom:14px; }
+.compass-head-row,.compass-title,.compass-actions,.compass-filters {
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px;
+}
+.compass-head-row { min-height:70px; justify-content:space-between; }
+.compass-title { align-items:baseline; }
+.compass-title h1,.compass-auth h1 {
+  margin:0; font:700 32px/1.25 var(--desk-title); letter-spacing:normal; color:var(--desk-ink);
+}
+.compass-title strong,.compass-auth .account-count { color:var(--ocean); font:700 21px/1.3 Georgia,serif; }
+.compass-title > span,.compass-as-of { color:var(--desk-meta); font:14px/1.5 var(--desk-ui); }
+.compass-actions,.compass-as-of { margin-left:auto; }
+.compass-filters, .compass-workspace .card-surface, .compass-workspace .ty-month-panel, .compass-auth .card-surface {
+  background-color:white; border:1px solid var(--desk-line); border-radius:10px; box-shadow:none;
+}
+.compass-filters { padding:12px 16px; }
+.compass-workspace .compass-filters :is(button,select,input), .compass-actions > button,.compass-actions > a {
+  min-height:36px; border-radius:5px;
+}
+.compass-workspace .compass-filters :is(select,input) { padding-block:6px; }
+.compass-workspace :is(.eyebrow,.mono-data) { font:13px/1.55 var(--desk-ui); letter-spacing:normal; }
+.compass-workspace :is(.card-surface h2,.compass-subhead,form > .eyebrow) {
+  font:700 19px/1.45 var(--desk-title); color:var(--desk-ink);
+}
+.compass-subhead { margin-bottom:10px; }
+.compass-workspace :is(input:not([type=checkbox],[type=radio],[type=color]),select,textarea) {
+  border-radius:5px; background:#fff; border-color:#ccd9e4;
+}
+.compass-workspace :is(.rounded-full.bg-ink,.compass-actions > a, .compass-actions > button),
+.compass-workspace .compass-filters button.bg-ink, .compass-auth button[type=submit] {
+  background:var(--ocean); color:white; font-weight:600; border-radius:5px;
+}
+.compass-workspace :is(.rounded-full.bg-ink,.compass-actions > a,.compass-actions > button):hover:not(:disabled),
+.compass-auth button[type=submit]:hover { background:#123958; }
+.compass-workspace .card-surface[aria-pressed=true] { background:#eef5fb; border-color:var(--ocean); }
+.compass-workspace .card-surface[aria-pressed=false]:hover { background:#f7fafc; border-color:#bbcee1; }
+.compass-workspace .entry-notes { max-height:max(240px,calc(100dvh - 235px)); overflow:auto; padding:3px 6px 4px 3px; }
+:is(.compass-dashboard,.compass-topics) > div:not(.compass-head) + div { margin-top:18px; }
+.compass-accounts { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr)); }
+.compass-workspace .kpi-value { font:700 clamp(21px,1.8vw,32px)/1.3 Georgia,serif; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.compass-workspace .card-surface table { color:var(--desk-ink); font:14px/1.5 var(--desk-ui); font-variant-numeric:tabular-nums; }
+.compass-workspace .card-surface th { background:var(--mist); }
+.compass-workspace .card-surface :is(th,th .eyebrow) { color:var(--ocean); font:600 13px/1.5 var(--desk-ui); }
+.compass-workspace .card-surface tr { border-color:var(--desk-line); }
+.compass-workspace .card-surface td { padding-block:12px; font-family:var(--desk-ui); }
+.compass-workspace .card-surface tbody tr:hover, .compass-workspace .card-surface tbody tr:hover td.sticky { background:#f4f8fb; }
+.compass-workspace .card-surface td button { font-size:13px; }
+.compass-auth { background:#f5f6f6; padding:24px; color:var(--desk-ink); }
+.compass-auth > .card-surface, .compass-auth > div > .card-surface { border-top:4px solid var(--ocean); padding:32px 34px; }
+.compass-auth .max-w-sm { max-width:416px; padding-inline:0; }
+.compass-auth .eyebrow { color:var(--desk-meta); font:13px/1.55 var(--desk-ui); letter-spacing:.04em; }
+.compass-auth input { border-radius:6px; background:#fff; }
+.compass-auth .card-surface .bg-ink:not(button) { background:var(--desk-line); }
+.compass-auth .account-count { padding-left:8px; font-size:18px; }
+:is(.compass-workspace,.compass-auth) :is(button,a,[role=button],select,input,textarea):focus-visible {
+  outline:2px solid #3971a4; outline-offset:1px;
+}
+@media(max-width:1000px) {
+  .compass-head-row { padding-block:10px; }
+  .compass-title h1 { font-size:26px; }
+  .compass-as-of { margin-left:0; }
+}

@@ -1,3 +1,4 @@
+import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useEffect, useState, useMemo } from "react";
 import { trpc } from "../lib/trpc.js";
 import { useAuth } from "../hooks/useAuth.js";
@@ -126,67 +127,64 @@ export default function ReviewPage() {
 
   return (
     <div>
-      {/* Editorial Header */}
-      <div className="mb-6">
-        <div className="flex items-end justify-between mb-3">
-          <div>
-            <p className="eyebrow mb-1">REVIEW</p>
-            <h1 className="editorial-heading text-[28px] leading-tight">复盘报告</h1>
-          </div>
-          <div className="flex items-center gap-3">
-            {/* Leaders can switch between weekly/monthly; teachers only see monthly */}
-            {isLeader ? (
-              <div className="flex border border-hairline bg-card">
-                <button
-                  onClick={() => { setTab("weekly"); setSelectedReview(null); setSelectedPeriod(0); }}
-                  className={`px-4 py-1.5 font-mono text-[11px] tracking-wider transition-colors ${tab === "weekly" ? "bg-ink text-card" : "text-muted hover:text-ink"}`}
-                >
-                  WEEKLY
-                </button>
-                <button
-                  onClick={() => { setTab("monthly"); setSelectedReview(null); setSelectedPeriod(0); }}
-                  className={`px-4 py-1.5 font-mono text-[11px] tracking-wider transition-colors ${tab === "monthly" ? "bg-ink text-card" : "text-muted hover:text-ink"}`}
-                >
-                  MONTHLY
-                </button>
-              </div>
-            ) : null}
-            <select
-              value={selectedPeriod}
-              onChange={(e) => setSelectedPeriod(Number(e.target.value))}
-              className="border border-hairline bg-card px-3 py-1.5 text-sm text-ink focus:border-accent outline-none min-w-[10rem]"
-            >
-              {periods.map((p, i) => (
-                <option key={i} value={i}>{p.label}</option>
-              ))}
-            </select>
-            <AccountFilter accounts={accountOptions} selected={selectedAccounts} onChange={setSelectedAccounts} />
-            <button
-              onClick={() => generateMutation.mutate({
-                type: tab,
-                periodStart: periods[selectedPeriod].start,
-                periodEnd: periods[selectedPeriod].end,
-                accountIds: selectedAccounts.length > 0 ? selectedAccounts : undefined,
-              })}
-              disabled={generateMutation.isPending}
-              className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft disabled:opacity-50"
-            >
-              {generateMutation.isPending ? "生成中..." : "生成报告"}
-            </button>
-          </div>
-        </div>
-        <div className="h-[1.5px] bg-ink" />
-      </div>
+      <WorkspaceHeader title="复盘报告" count={reviewsQuery.data?.length} unit="份" scope={tab === "weekly" ? "周报" : "月报"}
+        filters={<>
+          {/* Leaders can switch between weekly/monthly; teachers only see monthly */}
+          {isLeader ? (
+            <div className="flex border border-hairline bg-card">
+              <button
+                onClick={() => { setTab("weekly"); setSelectedReview(null); setSelectedPeriod(0); }}
+                className={`px-4 py-1.5 font-mono text-[11px] tracking-wider transition-colors ${tab === "weekly" ? "bg-ink text-card" : "text-muted hover:text-ink"}`}
+              >
+                WEEKLY
+              </button>
+              <button
+                onClick={() => { setTab("monthly"); setSelectedReview(null); setSelectedPeriod(0); }}
+                className={`px-4 py-1.5 font-mono text-[11px] tracking-wider transition-colors ${tab === "monthly" ? "bg-ink text-card" : "text-muted hover:text-ink"}`}
+              >
+                MONTHLY
+              </button>
+            </div>
+          ) : null}
+          <select
+            aria-label="报告周期" value={selectedPeriod}
+            onChange={(e) => setSelectedPeriod(Number(e.target.value))}
+            className="border border-hairline bg-card px-3 py-1.5 text-sm text-ink focus:border-accent outline-none min-w-[10rem]"
+          >
+            {periods.map((p, i) => (
+              <option key={i} value={i}>{p.label}</option>
+            ))}
+          </select>
+          <AccountFilter accounts={accountOptions} selected={selectedAccounts} onChange={setSelectedAccounts} />
+        </>}
+      >
+        <button
+          onClick={() => generateMutation.mutate({
+            type: tab,
+            periodStart: periods[selectedPeriod].start,
+            periodEnd: periods[selectedPeriod].end,
+            accountIds: selectedAccounts.length > 0 ? selectedAccounts : undefined,
+          })}
+          disabled={generateMutation.isPending}
+          className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft disabled:opacity-50"
+        >
+          {generateMutation.isPending ? "生成中..." : "生成报告"}
+        </button>
+      </WorkspaceHeader>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         {/* Report List */}
         <div className="md:col-span-1 space-y-2">
-          <p className="eyebrow mb-2">HISTORY</p>
+          <h2 className="compass-subhead">历史报告</h2>
           {reviewsQuery.isLoading && <p className="text-sm text-muted font-serif italic">加载中...</p>}
           {reviewsQuery.data?.length === 0 && <p className="text-sm text-muted font-serif italic">暂无报告</p>}
           {reviewsQuery.data?.map((r) => (
             <div
               key={r.id}
+              role="button" tabIndex={0} aria-pressed={selectedReview === r.id}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedReview(r.id); }
+              }}
               onClick={() => setSelectedReview(r.id)}
               className={`card-surface p-3 cursor-pointer text-sm transition-colors ${
                 selectedReview === r.id ? "border-accent bg-[#EFF6FF]" : "hover:bg-[#F0F4FA]"

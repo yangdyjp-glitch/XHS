@@ -22,7 +22,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-paper">
+    <div className="compass-auth min-h-screen flex items-center justify-center bg-paper">
       <div className="w-full max-w-sm px-6">
         <div className="card-surface p-8 lg:p-10">
           <div className="text-center mb-8">
@@ -33,7 +33,7 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="eyebrow block mb-1.5">USERNAME</label>
+              <label className="eyebrow block mb-1.5">用户名</label>
               <input
                 type="text"
                 value={email}
@@ -45,7 +45,7 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="eyebrow block mb-1.5">PASSWORD</label>
+              <label className="eyebrow block mb-1.5">密码</label>
               <input
                 type="password"
                 value={password}

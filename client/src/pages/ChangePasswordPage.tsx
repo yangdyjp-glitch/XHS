@@ -39,9 +39,9 @@ export default function ChangePasswordPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-paper">
+    <div className="compass-auth min-h-screen flex items-center justify-center bg-paper">
       <div className="w-full max-w-sm">
-        <div className="bg-card border border-hairline p-8">
+        <div className="card-surface bg-card border border-hairline p-8">
           <div className="text-center mb-6">
             <p className="eyebrow mb-1">SECURITY</p>
             <h1 className="editorial-heading text-xl">修改密码</h1>
@@ -51,7 +51,7 @@ export default function ChangePasswordPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="eyebrow block mb-1.5">CURRENT PASSWORD</label>
+              <label className="eyebrow block mb-1.5">当前密码</label>
               <input
                 type="password"
                 value={currentPassword}
@@ -61,7 +61,7 @@ export default function ChangePasswordPage() {
               />
             </div>
             <div>
-              <label className="eyebrow block mb-1.5">NEW PASSWORD</label>
+              <label className="eyebrow block mb-1.5">新密码</label>
               <input
                 type="password"
                 value={newPassword}
@@ -71,7 +71,7 @@ export default function ChangePasswordPage() {
               />
             </div>
             <div>
-              <label className="eyebrow block mb-1.5">CONFIRM PASSWORD</label>
+              <label className="eyebrow block mb-1.5">确认密码</label>
               <input
                 type="password"
                 value={confirmPassword}

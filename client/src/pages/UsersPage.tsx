@@ -1,3 +1,4 @@
+import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState } from "react";
 import { trpc } from "../lib/trpc.js";
 import { compassPath, inPortal } from "../lib/module-path.js";
@@ -142,26 +143,19 @@ export default function UsersPage() {
 
   return (
     <div>
-      <div className="mb-6">
-        <div className="flex items-end justify-between mb-3">
-          <div>
-            <p className="eyebrow mb-1">ADMIN</p>
-            <h1 className="editorial-heading text-[28px] leading-tight">用户管理</h1>
-          </div>
-          {inPortal ? (
-            <a href="/admin" className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft">
-              TYAI 账号与权限
-            </a>
-          ) : <button
-            onClick={() => setShowForm(!showForm)}
-            disabled={isBusy}
-            className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft transition-colors disabled:opacity-50"
-          >
-            {showForm ? "取消" : "+ 创建用户"}
-          </button>}
-        </div>
-        <div className="h-[1.5px] bg-ink" />
-      </div>
+      <WorkspaceHeader title="用户管理" count={usersList?.length} unit="人" scope={inPortal ? "TYAI 成员与账号分配" : "本地成员与权限"}>
+        {inPortal ? (
+          <a href="/admin" className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft">
+            TYAI 账号与权限
+          </a>
+        ) : <button
+          onClick={() => setShowForm(!showForm)}
+          disabled={isBusy}
+          className="bg-ink text-card px-4 py-1.5 text-sm font-medium rounded-full hover:bg-ink-soft transition-colors disabled:opacity-50"
+        >
+          {showForm ? "取消" : "+ 创建用户"}
+        </button>}
+      </WorkspaceHeader>
 
       {!inPortal && showForm && (
         <form onSubmit={handleCreate} className="card-surface p-5 mb-5 space-y-4">

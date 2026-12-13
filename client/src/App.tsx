@@ -1,3 +1,4 @@
+import "./workspace.css";
 import { useState, useEffect, lazy, Suspense, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch, useLocation } from "wouter";
@@ -63,7 +64,7 @@ function AppRoutes() {
 
   if (inPortal && (!user || user.mustChangePassword)) {
     return (
-      <main className="min-h-screen bg-paper grid place-items-center px-4">
+      <main className="compass-auth min-h-screen bg-paper grid place-items-center px-4">
         <section className="card-surface p-8 max-w-md">
           <h1 className="editorial-heading text-3xl mb-4">矩阵罗盘</h1>
           <p className="text-ink-soft mb-5">{user ? "请先在 TYAI 更新登录密码。" : "请在 TYAI 登录，并确认你的账号已获准使用矩阵罗盘。"}</p>

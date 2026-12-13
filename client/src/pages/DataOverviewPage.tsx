@@ -1,3 +1,4 @@
+import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { trpc } from "../lib/trpc.js";
 import { SNAPSHOT_DAYS } from "@shared/enums.js";
@@ -194,37 +195,30 @@ export default function DataOverviewPage() {
 
   return (
     <div>
-      <div className="mb-6">
-        <div className="flex items-end justify-between mb-3">
-          <div>
-            <p className="eyebrow mb-1">DATA OVERVIEW</p>
-            <h1 className="editorial-heading text-[28px] leading-tight">数据情况</h1>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 text-sm">
-              <input
-                type="date"
-                value={filterStart}
-                onChange={(e) => setFilterStart(e.target.value)}
-                className="border border-hairline bg-card px-3 py-2 text-ink focus:border-accent outline-none"
-              />
-              <span className="text-muted">至</span>
-              <input
-                type="date"
-                value={filterEnd}
-                onChange={(e) => setFilterEnd(e.target.value)}
-                className="border border-hairline bg-card px-3 py-2 text-ink focus:border-accent outline-none"
-              />
-            </div>
-            <AccountMultiSelect
-              accounts={accountsQuery.data}
-              selected={filterAccounts}
-              onChange={setFilterAccounts}
+      <WorkspaceHeader title="数据情况" count={filteredNotes?.length} unit="篇" scope="按发布日期与账号筛选"
+        filters={<>
+          <div className="flex items-center gap-1.5 text-sm">
+            <input
+              type="date"
+              aria-label="开始日期" value={filterStart}
+              onChange={(e) => setFilterStart(e.target.value)}
+              className="border border-hairline bg-card px-3 py-2 text-ink focus:border-accent outline-none"
+            />
+            <span className="text-muted">至</span>
+            <input
+              type="date"
+              aria-label="结束日期" value={filterEnd}
+              onChange={(e) => setFilterEnd(e.target.value)}
+              className="border border-hairline bg-card px-3 py-2 text-ink focus:border-accent outline-none"
             />
           </div>
-        </div>
-        <div className="h-[1.5px] bg-ink" />
-      </div>
+          <AccountMultiSelect
+            accounts={accountsQuery.data}
+            selected={filterAccounts}
+            onChange={setFilterAccounts}
+          />
+        </>}
+      />
 
       {notesQuery.isLoading && (
         <p className="text-sm text-muted font-serif italic py-10 text-center">加载中...</p>
