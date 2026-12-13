@@ -1,0 +1,94 @@
+.posts-page {
+  --posts-blue: #1c4b78;
+  --color-muted: #576c80;
+  --color-accent: #1a5692;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+  font: 14px/1.5 "Microsoft YaHei","PingFang SC","Yu Gothic UI",sans-serif;
+}
+.posts-page .card-surface {
+  border-radius: 8px;
+  border-color: #d6e1eb;
+  background: white;
+  min-width: 0;
+}
+.posts-heading,.posts-identity,.posts-actions,.posts-toolbar,.posts-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.posts-heading { justify-content: space-between; }
+.posts-page > .posts-heading { min-height: 58px; }
+.posts-heading h1 { font-size: 32px; line-height: 1.25; }
+.posts-identity strong { color: var(--posts-blue); font: bold 21px Georgia,serif; }
+.posts-page select,.posts-toolbar input,.posts-input {
+  max-width: 100%;
+  border-radius: 5px;
+  border: 1px solid #c7d5e2;
+  background: #fff;
+  color: #203951;
+  min-height: 36px;
+  padding: 6px 10px;
+  font: inherit;
+}
+.posts-identity select { width: 222px; }
+.posts-page :is(button,a,summary,select,input,textarea):focus-visible {
+  outline: 2px solid #1e6eae;
+  outline-offset: 2px;
+}
+.posts-heading h2 { font: 700 18px/1.4 var(--font-serif); color: #17334c; }
+.posts-button {
+  min-height: 36px;
+  padding: 6px 15px;
+  color: var(--posts-blue);
+  background: white;
+  border: 1px solid #c7d5e2;
+  border-radius: 5px;
+}
+.posts-button.primary { background: var(--posts-blue); color: white; border-color: var(--posts-blue); font-weight: 600; }
+.posts-button:enabled:hover { background: #e9f1f9; }
+.posts-button.primary:enabled:hover { background: #123b63; }
+.posts-page button:disabled { opacity: .62; cursor: not-allowed; }
+.posts-link,.posts-help summary { color: var(--posts-blue); font-weight: 600; font-size: 13px; cursor: pointer; }
+.posts-link:hover,.posts-help summary:hover { text-decoration: underline; }
+.posts-workspace { display: grid; grid-template-columns: minmax(0,2fr) minmax(315px,1fr); gap: 16px; }
+.post-registration,.posts-environment,.posts-progress { padding: 14px 17px; }
+.posts-hint,.posts-help,.posts-order,.posts-page .mono-data { line-height: 1.55; color: #506779; }
+.posts-hint,.posts-help,.posts-order { font-size: 13px; }
+.post-registration .posts-hint { margin: 5px 0 9px; }
+.posts-input {
+  display: block;
+  background: #f8fafc;
+  width: 100%;
+  min-height: 62px;
+  max-height: 168px;
+  field-sizing: content;
+  resize: vertical;
+  font: 13px/22px var(--font-mono);
+}
+.posts-input::placeholder,.posts-toolbar input::placeholder { color: #637688; }
+.registration-result { font-size: 13px; color: #344d64; }
+.registration-result:not(:empty) { margin-top: 10px; }
+.registration-issues { color: #9a401a; font-size: 13px; max-height: 112px; overflow: auto; margin-top: 7px; overflow-wrap: anywhere; }
+.posts-environment { display: flex; flex-direction: column; gap: 8px; }
+.posts-stats { margin-top: auto; padding-top: 9px; }
+.posts-stats .kpi-value { font-size: 20px; }
+.posts-progress { max-height: 238px; overflow: auto; overflow-wrap: anywhere; }
+.posts-progress > div + div { padding-top: 7px; }
+.posts-toolbar { padding: 10px 14px; }
+.posts-toolbar input { width: clamp(192px,16vw,290px); }
+.posts-filter { gap: 4px; flex: 1 0 auto; max-width: 100%; }
+.posts-filter button { min-height: 34px; padding: 4px 9px; border-radius: 4px; color: #425970; white-space: nowrap; }
+.posts-filter button:hover { background: #f1f5f9; }
+.posts-filter [aria-pressed=true] { background: #e6f0fb; color: #174975; font-weight: 600; }
+.posts-order { padding: 12px 0 8px; }
+.posts-order h2 { font-size: 16px; }
+.post-summary { padding: 13px; overflow-wrap: anywhere; }
+.post-summary .mono-data { font: 12px/1.5 var(--font-sans); font-variant-numeric: tabular-nums; }
+.post-summary img { border-radius: 4px; }
+.post-summary h3 { font-weight: 600; }
+.post-summary .mt-2 { margin-top: 5px; }
+@media (max-width: 1320px) { .posts-filter button { padding-inline: 6px; font-size: 13px; } }
+@media (max-width: 990px) { .posts-workspace { grid-template-columns: minmax(0,1fr); } }

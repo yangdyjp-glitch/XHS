@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "../lib/trpc.js";
 import { compassPath, fetchCompass, inPortal } from "../lib/module-path.js";
 import { findCollectionAgent, minAgentVersion } from "../lib/collection-agent.js";
 import { useAuth } from "../hooks/useAuth.js";
-import Dropdown from "../components/ui/Dropdown.js";
+import "./posts-page.css";
 import NoteLink from "../components/ui/NoteLink.js";
 import { SNAPSHOT_DAYS } from "@shared/enums.js";
 import { syncPlan, computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, parseXhsMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
@@ -45,6 +45,9 @@ export default function PostsPage() {
   const accountId = postsQuery.data?.accountId;
   const [receipt,setReceipt]=useState<string[]>([]);
   const [filter,setFilter]=useState("全部");
+  const [query, setQuery] = useState("");
+  const [registerOpen, setRegisterOpen] = useState(true);
+  const linksInput = useRef<HTMLTextAreaElement>(null);
   const [now,setNow]=useState(()=>new Date());
   const [links, setLinks] = useState("");
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("checking");
@@ -286,119 +289,141 @@ export default function PostsPage() {
     return {...post,...plan,flags};
   }),[postsQuery.data,now]);
   const stats={total:rows.length,pending:rows.filter(r=>r.pending).length,completed:rows.filter(r=>r.metrics.length>=SNAPSHOT_DAYS.length).length};
-  const visible=rows.filter(row=>row.flags[filter]);
+  const term = query.trim().toLowerCase();
+  const visible = rows.filter(row => row.flags[filter] &&
+    (!term || [row.finalTitle, row.xhsNoteUrl].some(value => value?.toLowerCase().includes(term))));
+  const busy = registerMutation.isPending || syncing;
+  const canSync = agentStatus === "online" && !!selectedProfile && !!agentUrl;
+  const accountName = postsQuery.data?.active.find(a => a.id === accountId)?.accountName;
+  const hasFailures = rows.some(r => r.flags["同步异常"]) || progress.some(p => p.status === "error");
 
   return (
-    <div className="space-y-6">
-      <div>
-        <div className="flex items-end justify-between gap-4 flex-wrap mb-3">
-          <div>
-            <p className="eyebrow mb-1">POSTS</p>
-            <h1 className="editorial-heading text-[28px] leading-tight">帖子管理</h1>
-          </div>
-          {!isTeacher && (
-            <Dropdown
-              value={accountId ? String(accountId) : ""}
-              onChange={(value) => {if(syncing||registerMutation.isPending)return;setLeaderAccountId(Number(value));setFilter("全部");setLinks("");setReceipt([]);setProgress([]);setMessage("");}}
-              className="w-64"
-              options={(postsQuery.data?.active ?? []).map((account) => ({ value: String(account.id), label: account.accountName }))}
-            />
+    <div className="posts-page">
+      <header className="posts-heading">
+        <div className="posts-identity">
+          <h1 className="editorial-heading">帖子管理</h1>
+          <strong>{postsQuery.data ? stats.total + " 篇" : "—"}</strong>
+          {isTeacher ? <span>{accountName}</span> : (
+            <select aria-label="管理账号" value={accountId ?? ""} disabled={busy || !accountId}
+              onChange={event => {
+                setLeaderAccountId(Number(event.target.value));
+                setFilter("全部"); setQuery(""); setLinks(""); setReceipt([]); setProgress([]); setMessage("");
+              }}>
+              {!accountId && <option value="">{postsQuery.isLoading ? "正在加载…" : "暂无可用账号"}</option>}
+              {postsQuery.data?.active.map(a => <option key={a.id} value={a.id}>{a.accountName}</option>)}
+            </select>
           )}
         </div>
-        <div className="h-[1.5px] bg-ink" />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_0.65fr] gap-5">
-        <div className="card-surface p-5 space-y-4">
-          <div>
-            <p className="eyebrow mb-1">批量登记</p>
-            <h2 className="font-serif font-bold text-lg text-ink">粘贴小红书帖子链接</h2>
-            <p className="text-sm text-muted mt-1">支持 xiaohongshu.com 和 rednote.com，可一次粘贴多个链接。保存后自动同步首图、真实发布时间和所有已到期快照。</p>
-          </div>
-          <textarea
-            value={links}
-            disabled={syncing||registerMutation.isPending}
-            onChange={(event) => setLinks(event.target.value)}
-            rows={6}
-            placeholder={"https://www.xiaohongshu.com/explore/...\nhttps://www.rednote.com/explore/..."}
-            className="w-full border border-hairline bg-paper px-3 py-2.5 text-sm font-mono focus:outline-none focus:border-accent resize-y"
-          />
-          <div className="flex items-center gap-3 flex-wrap">
-            <button
-              onClick={handleRegister}
-              disabled={!accountId || registerMutation.isPending || syncing}
-              className="bg-ink text-card px-5 py-2 text-sm rounded-full hover:bg-ink-soft disabled:opacity-50"
-            >
-              {registerMutation.isPending ? "保存中…" : "保存并自动同步"}
-            </button>
-            <button
-              onClick={()=>void runSync()}
-              disabled={!accountId || syncing || registerMutation.isPending || agentStatus !== "online"}
-              className="border border-hairline px-5 py-2 text-sm rounded-full text-ink-soft hover:border-accent disabled:opacity-50"
-            >
-              {syncing ? "同步中…" : "同步到期数据"}
-            </button>
-            {(rows.some(r=>r.flags["同步异常"])||progress.some(p=>p.status==="error"))&&<button disabled={syncing||!accountId||registerMutation.isPending} className="text-sm text-accent" onClick={()=>void runSync(true)}>仅重试失败项</button>}
-            {message && <span className="text-sm text-muted">{message}</span>}
-          </div>
-          {!!receipt.length&&<div role="status" className="text-sm break-all">{receipt.map((text,i)=><p key={i}>{text}</p>)}</div>}
+        <div className="posts-actions">
+          <button className="posts-button" disabled={!accountId || busy || agentStatus !== "online"}
+            onClick={() => void runSync()}>{syncing ? "同步中…" : "同步到期数据"}</button>
+          <button className="posts-button primary" aria-controls="register-posts" disabled={busy}
+            onClick={() => {
+              setRegisterOpen(true);
+              requestAnimationFrame(() => linksInput.current?.focus());
+            }}>＋ 批量登记</button>
         </div>
+      </header>
 
-        <div className="card-surface p-5 space-y-4">
-          <p className="eyebrow">同步环境</p>
-          <div className="flex items-center gap-2 text-sm">
+      <div className="posts-workspace">
+        <section id="register-posts" className="card-surface post-registration">
+          <div className="posts-heading">
+            <h2>批量登记帖子</h2>
+            <button className="posts-link" aria-expanded={registerOpen} aria-controls="registration-form"
+              onClick={() => setRegisterOpen(open => !open)}>{registerOpen ? "收起" : "展开登记"}</button>
+          </div>
+          <div id="registration-form" hidden={!registerOpen}>
+            <p className="posts-hint">粘贴小红书或 RedNote 完整链接，每批最多 50 条。同步时更新首图、真实发布时间和到期快照。</p>
+            <textarea
+              value={links}
+              disabled={busy}
+              onChange={(event) => setLinks(event.target.value)}
+              ref={linksInput}
+              aria-label="粘贴小红书帖子链接"
+              rows={Math.min(6, Math.max(2, links.split("\n").length))}
+              placeholder={"https://www.xiaohongshu.com/explore/...\nhttps://www.rednote.com/explore/..."}
+              className="posts-input"
+            />
+          </div>
+          <div className="posts-actions registration-result" role="status">
+            {registerOpen && <button onClick={handleRegister} disabled={!accountId || busy} className="posts-button primary">
+              {registerMutation.isPending ? "保存中…" : canSync ? "保存并自动同步" : "保存链接"}
+            </button>}
+            {receipt.length > 0 && <span>{receipt[0]}</span>}
+            {message && <span>{message}</span>}
+          </div>
+          {receipt.length > 1 && <div className="registration-issues">
+            {receipt.slice(1).map((text, i) => <p key={i}>{text}</p>)}
+          </div>}
+        </section>
+
+        <section className="card-surface posts-environment">
+          <div className="posts-heading">
+            <h2>同步环境</h2>
+            <button onClick={checkAgent} disabled={busy || agentStatus === "checking"} className="posts-link">重新检测</button>
+          </div>
+          <div className="flex items-center gap-2 text-sm" role="status">
             <span className={`w-2.5 h-2.5 rounded-full ${agentStatus === "online" ? "bg-[#22C55E]" : agentStatus === "offline" ? "bg-[#EF4444]" : "bg-[#F59E0B]"}`} />
             <span>{agentStatus === "online" ? "本地代理已连接" : agentStatus === "offline" ? "未连接本地代理" : agentStatus === "outdated" ? "本地代理需要更新" : "正在检测本地代理"}</span>
+            {!canSync && <span className="posts-hint">可先保存链接</span>}
           </div>
           {agentStatus === "outdated" && <p className="text-xs text-[#92400E]">请更新并重启本地助手（要求版本 {minAgentVersion} 以上）。</p>}
-          {inPortal && (agentStatus === "offline" || agentStatus === "outdated") && (
-            <p className="text-sm text-[#92400E]">
-              已安装助手的同事可<a href={agentUpdateUrl} download="agent.js" className="underline">下载新版 agent.js</a>，替换助手目录中的同名文件并重启助手。
-            </p>
+          {(agentStatus === "offline" || agentStatus === "outdated") && (
+            <details className="posts-help">
+              <summary>查看连接步骤</summary>
+              <p>启动本地采集助手，打开 Chrome 并登录对应的小红书账号。确认扩展已连接后，点击“重新检测”，再同步到期数据。</p>
+              {inPortal && <p>需要更新时，请<a href={agentUpdateUrl} download="agent.js" className="underline">下载新版 agent.js</a>，替换助手目录中的同名文件并重启助手。</p>}
+            </details>
           )}
           {agentStatus === "online" && browserProfiles.length === 0 && (
             <p className="text-xs text-[#991B1B]">{profileError || "未检测到 OpenCLI 浏览器扩展，请确认扩展已启用。"}</p>
           )}
           {browserProfiles.length > 1 && (
-            <Dropdown
-              value={selectedProfile}
-              onChange={handleProfileChange}
-              placeholder="选择 Chrome 资料"
-              options={browserProfiles.map((profile, index) => ({
-                value: profile.contextId,
-                label: `Chrome 资料 ${index + 1} · ${profile.contextId}`,
-              }))}
-            />
+            <select value={selectedProfile} aria-label="选择 Chrome 资料" disabled={busy}
+              onChange={event => handleProfileChange(event.target.value)}>
+              <option value="" disabled>选择 Chrome 资料</option>
+              {browserProfiles.map((profile, index) => (
+                <option key={profile.contextId} value={profile.contextId}>Chrome 资料 {index + 1} · {profile.contextId}</option>
+              ))}
+            </select>
           )}
           {xhsAccount && <p className="text-sm text-muted">小红书账号：<span className="text-ink font-medium">{xhsAccount}</span></p>}
-          <button onClick={checkAgent} className="mono-data text-accent hover:text-accent-deep">重新检测</button>
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-hairline text-center">
+          <div className="posts-stats grid grid-cols-3 gap-2 border-t border-hairline text-center">
             <div><div className="kpi-value text-xl">{stats.total}</div><div className="mono-data text-muted">帖子</div></div>
             <div><div className="kpi-value text-xl text-[#D97706]">{stats.pending}</div><div className="mono-data text-muted">待办帖子</div></div>
             <div><div className="kpi-value text-xl text-[#166534]">{stats.completed}</div><div className="mono-data text-muted">全快照</div></div>
           </div>
-        </div>
+        </section>
       </div>
 
       {progress.length > 0 && (
-        <div className="card-surface p-5 space-y-2">
-          <p className="eyebrow mb-3">本轮同步</p>
+        <div className="card-surface posts-progress">
+          <div className="posts-heading"><h2>本轮同步</h2><span>{progress.filter(item => item.status !== "running").length} / {progress.length}</span></div>
           {progress.map((item) => (
             <div key={item.id} className="flex items-start gap-3 border-b border-hairline pb-2 last:border-0">
               <span className={`mt-1 w-2 h-2 rounded-full shrink-0 ${item.status === "done" ? "bg-[#22C55E]" : item.status === "error" ? "bg-[#EF4444]" : "bg-[#F59E0B] animate-pulse"}`} />
-              <div className="min-w-0"><div className="text-sm text-ink truncate">{item.title}</div><div className="mono-data text-muted">{item.message}</div></div>
+              <div className="min-w-0"><div className="text-sm text-ink break-words">{item.title}</div><div className="mono-data text-muted">{item.message}</div></div>
             </div>
           ))}
         </div>
       )}
 
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <p className="eyebrow">已登记帖子</p>
-          <span className="mono-data text-muted">按真实发布时间排序</span>
+      <section aria-label="已登记帖子">
+        <div className="card-surface posts-toolbar">
+          <input type="search" aria-label="搜索帖子标题或链接" value={query}
+            placeholder="搜索帖子标题或链接" onChange={event => setQuery(event.target.value)} />
+          <div className="posts-filter">
+            {["全部","全部待办","资料待补","到期缺数","同步异常","人工补录"].map(label =>
+              <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
+                {label} <b>{rows.filter(row => row.flags[label]).length}</b>
+              </button>)}
+          </div>
+          {hasFailures && <button disabled={busy || !accountId} className="posts-link" onClick={() => void runSync(true)}>仅重试失败项</button>}
         </div>
-        <div className="flex flex-wrap gap-3 mb-3">{["全部","全部待办","资料待补","到期缺数","同步异常","人工补录"].map(label=>
-          <button key={label} className={filter===label?"text-accent font-bold":"text-ink-soft"} aria-pressed={filter===label} onClick={()=>setFilter(label)}>{label} {rows.filter(r=>r.flags[label]).length}</button>)}</div>
+        <div className="posts-heading posts-order">
+          <h2>{term || filter !== "全部" ? "筛选结果" : "已登记帖子"} {visible.length} 篇</h2>
+          <span>按真实发布时间排序</span>
+        </div>
         {postsQuery.error?<p role="alert">{postsQuery.error.message} <button onClick={()=>{setLeaderAccountId(null);void postsQuery.refetch();}}>重新读取</button></p>:null}
         {postsQuery.isLoading ? (
           <p className="text-sm text-muted text-center py-12 font-serif italic">加载中…</p>
@@ -409,10 +434,10 @@ export default function PostsPage() {
             {visible.map((post) => {
               const recorded = new Set(post.metrics.map((metric) => metric.daysSincePublish));
               return (
-                <div key={post.id} className="card-surface p-4 flex gap-3">
-                  <img loading="lazy" decoding="async" src={post.coverImage || compassPath("/cover-placeholder.png")} alt="" className="w-20 h-24 object-cover bg-paper-alt shrink-0" />
+                <div key={post.id} className="card-surface post-summary flex gap-3">
+                  <img loading="lazy" decoding="async" src={post.coverImage || compassPath("/cover-placeholder.png")} alt="" className={`w-20 h-24 bg-paper-alt shrink-0 ${post.coverImage ? "object-cover" : "object-contain"}`} />
                   <div className="min-w-0 flex-1">
-                    <h3 className="text-sm font-medium text-ink line-clamp-2">{post.finalTitle}</h3>
+                    <h3 title={post.finalTitle || undefined} className="text-sm font-medium text-ink line-clamp-2">{post.finalTitle}</h3>
                     <p className="mono-data text-muted mt-1">{post.publishedAt ? new Date(post.publishedAt).toLocaleString("zh-CN") : "等待同步真实发布时间"}</p>
                     <div className="flex gap-1 mt-2">
                       {SNAPSHOT_DAYS.map((day) => (
@@ -424,7 +449,7 @@ export default function PostsPage() {
                       <p className="text-xs text-muted mt-2">首图点击率 <span className="font-mono text-accent">{post.latestMetric.coverClickRate.toFixed(2)}%</span></p>
                     )}
                     {post.syncError && (
-                      <p className={`text-xs mt-1 line-clamp-2 ${post.syncStatus === "synced" ? "text-[#92400E]" : "text-[#991B1B]"}`}>
+                      <p title={post.syncError} className={`text-xs mt-1 line-clamp-2 ${post.syncStatus === "synced" ? "text-[#92400E]" : "text-[#991B1B]"}`}>
                         {post.syncError}
                       </p>
                     )}
@@ -442,7 +467,7 @@ export default function PostsPage() {
             })}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
