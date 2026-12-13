@@ -5,6 +5,7 @@ import { users } from "../../drizzle/schema.js";
 import { readTyai, oldEntry, type TyaiIdentity } from "./tyai-assertion.js";
 import { randomBytes } from "node:crypto";
 import { hashPassword } from "./auth.js";
+import { managementEvents } from './overview.js';
 
 export const portalRequests = new WeakMap<Request, TyaiIdentity>();
 const fields = {id:users.id,name:users.name,login:users.email,role:users.role,active:users.isActive};
@@ -31,6 +32,13 @@ export async function tyaiMiddleware(req:Request,res:Response,next:NextFunction)
   try{
     const claim=readTyai(req.headers["x-tyai-identity"],"compass",req.method,req.originalUrl);
     if(req.path==="/api/tyai/identities"){res.json(await manage(claim));return;}
+    if(req.path==="/api/tyai/overview"){
+      if(req.method!=="GET"||claim?.kind!=="user"||!claim.sid||!claim.overview||claim.role!=="leader"||!claim.local)throw issue(403,"需要管理总览权限");
+      const [viewer]=await db.select({id:users.id}).from(users).where(and(eq(users.id,Number(claim.local)),eq(users.isActive,true))).limit(1);
+      if(!viewer)throw issue(403,"站内账号不可用");
+      res.set("Cache-Control","private, no-store").json(await managementEvents(claim.overview));
+      return;
+    }
     if(claim){
       if(claim.kind!=="user"||!claim.local||!claim.sid||!roles.has(claim.role||""))throw issue(403,"模块未授权");
       if(req.path==="/api/auth/login")throw issue(403,"请在 TYAI 登录");
