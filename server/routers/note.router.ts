@@ -7,7 +7,7 @@ import { accounts, metricSnapshots, notes, topics, users } from "../../drizzle/s
 import { SNAPSHOT_DAYS } from "../../shared/enums.js";
 import { extractNoteUrl, extractXhsNoteId, isSupportedXhsNoteUrl, xhsShortLink } from "../../shared/url.js";
 import { resolveSharedNote } from "../_core/short-link.js";
-import { syncPlan, syncTitle, toShanghaiDateKey } from "../../shared/xhsSync.js";
+import { getDueSnapshotDays, syncPlan, syncTitle, toShanghaiDateKey } from "../../shared/xhsSync.js";
 import { getAccessibleAccountIds } from "../accountAccess.js";
 
 type CurrentUser = { id: number; role: string };
@@ -18,6 +18,8 @@ async function assertAccountAccess(user: CurrentUser, accountId: number) {
     throw new TRPCError({ code: "FORBIDDEN", message: "无权操作该账号" });
   }
 }
+
+const retryPending = sql<boolean>`${notes.retryRequestedAt} IS NOT NULL AND ${notes.retryCompletedAt} IS NULL`;
 
 async function assertNoteAccess(user: CurrentUser, noteId: number) {
   const [note] = await db
@@ -63,18 +65,25 @@ export const noteRouter = router({
       .where(and(eq(accounts.status,"active"),inArray(accounts.id,ids))).orderBy(accounts.createdAt,accounts.id) : [];
     const accountId=input.accountId ?? (ctx.user.role==="leader"?active[0]?.id:undefined);
     if(accountId!=null&&!active.some(a=>a.id===accountId))throw new TRPCError({code:"FORBIDDEN",message:"请重新选择可用账号"});
-    if(accountId==null)return {active,accountId:null,posts:[]};
-    const rows=await db.select({id:notes.id,externalNoteId:notes.externalNoteId,finalTitle:notes.finalTitle,coverImage:notes.coverImage,
+    if(accountId==null)return {active,accountId:null,posts:[],retries:[]};
+    const rows=await db.select({id:notes.id,retryPending,externalNoteId:notes.externalNoteId,finalTitle:notes.finalTitle,coverImage:notes.coverImage,
       publishedAt:notes.publishedAt,xhsNoteUrl:notes.xhsNoteUrl,syncError:notes.syncError,syncStatus:notes.syncStatus,lastSyncedAt:notes.lastSyncedAt})
       .from(notes).leftJoin(topics,eq(notes.topicId,topics.id))
       .where(and(eq(notes.accountId,accountId),eq(notes.status,"live"),or(isNull(notes.topicId),isNull(topics.deletedAt))))
       .orderBy(desc(notes.publishedAt),desc(notes.createdAt));
+    const retries = ctx.user.role === "leader" ? await db.select({
+      accountId:notes.accountId, total:sql<number>`count(*)`.mapWith(Number),
+      completed:sql<number>`count(${notes.retryCompletedAt})`.mapWith(Number),
+    }).from(notes).leftJoin(topics,eq(notes.topicId,topics.id))
+      .where(and(inArray(notes.accountId,active.map(a=>a.id)),eq(notes.status,"live"),
+        isNull(topics.deletedAt),isNotNull(notes.retryRequestedAt)))
+      .groupBy(notes.accountId) : [];
     const metrics=groupMetrics(rows.length?await db.select({noteId:metricSnapshots.noteId,
       daysSincePublish:metricSnapshots.daysSincePublish,coverClickRate:metricSnapshots.coverClickRate,
       impression:metricSnapshots.impression,view:metricSnapshots.view,collect:metricSnapshots.collect,
       likeCount:metricSnapshots.likeCount,commentCount:metricSnapshots.commentCount,shareCount:metricSnapshots.shareCount})
       .from(metricSnapshots).where(inArray(metricSnapshots.noteId,rows.map(n=>n.id))):[]);
-    return {active,accountId,posts:rows.map(row=>{
+    return {active,accountId,retries,posts:rows.map(row=>{
       const history=metrics.get(row.id)??[];
       return {...row,metrics:history.map(({daysSincePublish})=>({daysSincePublish})),latestMetric:history.at(-1)??null};
     })};
@@ -222,12 +231,13 @@ export const noteRouter = router({
     }),
 
   syncQueue: protectedProcedure
-    .input(z.object({ accountId: z.number() }))
+    .input(z.object({ accountId: z.number(), retryOnly: z.boolean().optional() }))
     .query(async ({ ctx, input }) => {
       await assertAccountAccess(ctx.user, input.accountId);
       const noteRows = await db
         .select({
           id: notes.id,
+          retryPending,
           xhsNoteUrl: notes.xhsNoteUrl,
           externalNoteId: notes.externalNoteId,
           finalTitle: notes.finalTitle,
@@ -239,6 +249,7 @@ export const noteRouter = router({
         .leftJoin(topics, eq(notes.topicId, topics.id))
         .where(and(
           eq(notes.accountId, input.accountId),
+          input.retryOnly ? retryPending : undefined,
           eq(notes.status, "live"),
           or(isNull(notes.topicId), isNull(topics.deletedAt)),
         ));
@@ -259,7 +270,7 @@ export const noteRouter = router({
       return noteRows.map(note=>{
         const existingDays = recordedByNote.get(note.id) ?? [];
         return {...note,existingDays,...syncPlan(note,existingDays,now)};
-      }).filter(note=>note.pending);
+      }).filter(note=>note.pending || note.retryPending);
     }),
 
   applySync: protectedProcedure
@@ -270,6 +281,7 @@ export const noteRouter = router({
       coverImage: z.string().url().optional(),
       snapshots: z.array(snapshotInput).max(SNAPSHOT_DAYS.length),
       warning: z.string().trim().max(1000).optional(),
+      creatorNoteId: z.string().regex(/^[0-9a-f]{24}$/i).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       await assertNoteAccess(ctx.user, input.id);
@@ -278,18 +290,14 @@ export const noteRouter = router({
         throw new TRPCError({ code: "BAD_REQUEST", message: "小红书返回的真实发布时间无效" });
       }
 
-      const update: Record<string, unknown> = {
-        finalTitle: input.title.trim(),
-        publishedAt,
-        syncStatus: "synced",
-        syncError: input.warning || null,
-        lastSyncedAt: new Date(),
-      };
-      if (input.coverImage) update.coverImage = input.coverImage;
-      const savedSnapshots = await db.transaction(async tx => {
+      const result = await db.transaction(async tx => {
+        const [current] = await tx.select({
+          externalNoteId: notes.externalNoteId, cover: notes.coverImage, retryPending,
+        }).from(notes).where(and(eq(notes.id,input.id),eq(notes.status,"live"))).for("update");
+        if (!current || (input.creatorNoteId && input.creatorNoteId !== current.externalNoteId)) {
+          throw new TRPCError({code:"CONFLICT",message:"帖子关联已变更，请刷新列表后重试"});
+        }
         let saved = 0;
-        await tx.update(notes).set(update).where(eq(notes.id, input.id));
-
         for (const snapshot of input.snapshots) {
           const data = {
             noteId: input.id,
@@ -311,10 +319,25 @@ export const noteRouter = router({
             .returning({ id: metricSnapshots.id });
           saved += inserted.length;
         }
-        return saved;
+        let warning = input.warning;
+        if (current.retryPending && !warning) {
+          const recorded = await tx.select({day:metricSnapshots.daysSincePublish}).from(metricSnapshots)
+            .where(eq(metricSnapshots.noteId,input.id));
+          if (!input.creatorNoteId) warning = "尚未核实创作者后台的笔记，请使用新版助手补同步";
+          else if (input.title === "待同步" || !(current.cover || input.coverImage)) warning = "标题或首图待补";
+          else if (getDueSnapshotDays(publishedAt.toISOString(),recorded.map(m=>m.day)).length)
+            warning = "到期指标尚未补齐";
+        }
+        const now = new Date();
+        await tx.update(notes).set({
+          finalTitle: input.title, publishedAt,
+          ...(!current.cover && input.coverImage ? {coverImage:input.coverImage} : {}),
+          syncStatus: warning ? "partial" : "synced", syncError: warning || null, lastSyncedAt: now,
+          ...(current.retryPending && !warning ? {retryCompletedAt:now} : {}),
+        }).where(eq(notes.id,input.id));
+        return { savedSnapshots:saved, warning };
       });
-
-      return { success: true, savedSnapshots };
+      return { success: true, ...result };
     }),
 
   markSyncError: protectedProcedure

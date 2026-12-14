@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveSharedNote } from '../server/_core/short-link.ts';
-import { parseXhsMetadata, syncMetadata, syncPlan, syncTitle } from '../shared/xhsSync.ts';
+import { parseXhsMetadata, coveredSnapshotDays, computeXhsSnapshot, syncMetadata, syncPlan, syncTitle } from '../shared/xhsSync.ts';
 import { syncIssue } from '../shared/syncIssue.ts';
 
 const note = 'a'.repeat(24);
@@ -24,11 +24,12 @@ test('legacy short links resolve one official redirect without persisting or req
   assert.equal(await resolveSharedNote(short,async()=>new Response(null,{status:302,headers:{location:'https://example.org/explore/'+note}})),null);
 });
 test('legacy failures have distinct, actionable and safe explanations',()=>{
+  assert.match(syncIssue('noteId is required',note).action,/已补齐/);
   for(const [input,category] of [['noteId is required','link'],['无法从帖子链接识别 24 位笔记 ID','link'],
     ['小红书创作者后台没有返回这篇笔记的数据。','empty'], ['EMPTY_RESULT','empty'],
     ['未识别到帖子标题或发布时间，请确认当前 Chrome 登录了对应账号','metadata'],
     ['[{"origin":"string","code":"too_big","maximum":200,"path":["title"]}]','title'],
-    ['该笔记已登记，请核对重复链接','duplicate'],['请先登录','auth'],['Failed to fetch','network']]){
+    ['该笔记已登记，请核对重复链接','duplicate'],['请先登录','auth'],['SECURITY_BLOCK','restricted'],['CAPTCHA','restricted'],['Failed to fetch','network']]){
     const issue=syncIssue(input+' https://example.com/?private=1');
     assert.equal(issue.key,category);assert.ok(issue.action);
     assert.ok(!issue.message.includes('private'));
@@ -51,4 +52,19 @@ test('normalize creator dates, keep known metadata, never manufacture empty metr
   assert.equal(result.title,post.finalTitle);
   assert.equal(syncTitle('日'.repeat(199)+'😀多余'), '日'.repeat(199)+'😀');
   assert.ok(syncPlan({...post,syncStatus:'failed',coverImage:'preview'},[1,3,7,14,30]).pending);
+});
+test('only complete, dated trends and matching-age totals can fill snapshots',()=>{
+  const published='2026-01-01T16:30:00Z';
+  const metrics=['曝光数','观看数','点赞数','收藏数','评论数','分享数'];
+  const series=metrics.map((m,i)=>({metric:'按天/'+m,extra:'2026-01-02='+(5-i)+' | 2026-01-03=0'}));
+  assert.deepEqual(coveredSnapshotDays(series,published,[1,2,7]),[1,2]);
+  assert.equal(computeXhsSnapshot(series,published,2).view,4);
+  assert.deepEqual(coveredSnapshotDays(series.slice(0,5),published,[1]),[]);
+  series[1].extra='2026-01-02=-- | 2026-01-03=1';
+  assert.deepEqual(coveredSnapshotDays(series,published,[1,7]),[]);
+  const now=new Date('2026-01-08T17:00:00Z');
+  const totals=metrics.map(metric=>({metric,value:0}));
+  assert.deepEqual(coveredSnapshotDays(totals,published,[1,7,14],now),[7]);
+  assert.deepEqual(coveredSnapshotDays(totals.slice(0,5),published,[1,7,14],now),[]);
+  assert.ok(syncPlan({publishedAt:published,coverImage:'ok',syncStatus:'partial'},[1,7,14],now).pending);
 });

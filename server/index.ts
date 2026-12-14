@@ -228,6 +228,8 @@ async function runAutoMigrations() {
     await db.execute(sql`ALTER TABLE notes ADD COLUMN IF NOT EXISTS sync_status varchar(20) NOT NULL DEFAULT 'pending'`);
     await db.execute(sql`ALTER TABLE notes ADD COLUMN IF NOT EXISTS sync_error text`);
     await db.execute(sql`ALTER TABLE notes ADD COLUMN IF NOT EXISTS last_synced_at timestamp`);
+    await db.execute(sql`ALTER TABLE notes ADD COLUMN IF NOT EXISTS retry_requested_at timestamp,
+      ADD COLUMN IF NOT EXISTS retry_completed_at timestamp`);
     await db.execute(sql`ALTER TABLE metric_snapshots ADD COLUMN IF NOT EXISTS cover_click_rate double precision`);
     await db.execute(sql`
       UPDATE notes n

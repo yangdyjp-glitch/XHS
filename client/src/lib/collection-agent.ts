@@ -13,11 +13,12 @@ function isVersionAtLeast(current: string, minimum: string) {
   return true;
 }
 
-type AgentConnection = { status: "online"; url: string } | { status: "outdated" | "offline"; url: null };
+type AgentConnection = { status: "online"; url: string; updateAvailable?: boolean } | { status: "outdated" | "offline"; url: null };
 
-export async function findCollectionAgent(minVersion?: string): Promise<AgentConnection> {
+export async function findCollectionAgent(minVersion?: string, preferUpdated = false): Promise<AgentConnection> {
   let outdated = false;
-  for (const url of [primaryUrl, upgradeUrl]) {
+  let compatible: AgentConnection | undefined;
+  for (const url of preferUpdated ? [upgradeUrl, primaryUrl] : [primaryUrl, upgradeUrl]) {
     try {
       const response = await fetch(`${url}/health`, {
         cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000),
@@ -26,10 +27,13 @@ export async function findCollectionAgent(minVersion?: string): Promise<AgentCon
       const info = await response.json();
       if (info?.status !== "ok" || (url === upgradeUrl && info.service !== "compass-collector")) continue;
       if (!minVersion || isVersionAtLeast(String(info.version || "0"), minVersion)) {
-        return { status: "online", url };
+        if (!preferUpdated || isVersionAtLeast(String(info.version || "0"), "2.6.0")) return { status: "online", url };
+        compatible ??= { status: "online", url, updateAvailable: true };
+        continue;
       }
       outdated = true;
     } catch { /* The other loopback port may already have the updated helper. */ }
   }
+  if (compatible) return compatible;
   return { status: outdated ? "outdated" : "offline", url: null };
 }

@@ -36,3 +36,14 @@ test("ignores unrelated upgrade listeners and distinguishes outdated from offlin
   onPrimary = false;
   assert.deepEqual(await findCollectionAgent(minAgentVersion), { status: "offline", url: null });
 });
+
+test("prefers the verified upgrade helper while an older collector is still active", async (t) => {
+  t.mock.method(globalThis,"fetch",async url =>
+    Response.json(url === upgrade+"/health" ? {...current, version:"2.6.0"} : current));
+  assert.deepEqual(await findCollectionAgent(minAgentVersion,true), { status:"online", url:upgrade });
+});
+
+test("offers an update while preserving a compatible legacy connection", async t=>{
+  t.mock.method(globalThis,"fetch",async url => url===upgrade+"/health" ? Response.json({status:"unknown"}) : Response.json(current));
+  assert.deepEqual(await findCollectionAgent(minAgentVersion,true), { status:"online", url:primary, updateAvailable:true });
+});

@@ -114,6 +114,8 @@ export const notes = pgTable("notes", {
   syncStatus: varchar("sync_status", { length: 20 }).notNull().default("pending"),
   syncError: text("sync_error"),
   lastSyncedAt: timestamp("last_synced_at"),
+  retryRequestedAt: timestamp("retry_requested_at"),
+  retryCompletedAt: timestamp("retry_completed_at"),
   status: varchar("status", { length: 20 }).notNull().default("live"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });

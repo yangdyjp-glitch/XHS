@@ -110,8 +110,8 @@ function parseDailyTrend(rows: XhsDetailRow[], aliases: string[]): Record<string
     const separator = part.indexOf("=");
     if (separator < 0) continue;
     const date = part.slice(0, separator).trim();
-    const value = parseNumber(part.slice(separator + 1));
-    if (date) result[date] = value;
+    const value = parseNullableNumber(part.slice(separator + 1));
+    if (date && value !== null && value >= 0) result[date] = value;
   }
   return result;
 }
@@ -123,6 +123,26 @@ export function hasXhsDailyTrend(rows: XhsDetailRow[]): boolean {
   }).map((row) => normalizeText(row.metric).replace(/^按[天日]\//, "")));
   return METRIC_ALIASES.impression.some((alias) => available.has(alias))
     && METRIC_ALIASES.view.some((alias) => available.has(alias));
+}
+
+// A trend can be capped to a recent window. Missing dates must not be counted as zero.
+export function coveredSnapshotDays(rows: XhsDetailRow[], published: string, due: number[], now = new Date()) {
+  if (!hasXhsDailyTrend(rows)) {
+    const age = Math.floor((now.getTime() - Date.parse(published)) / 86_400_000);
+    const complete = Object.values(METRIC_ALIASES).every(aliases => {
+      const value = parseNullableNumber(findRow(rows, aliases)?.value);
+      return value !== null && value >= 0;
+    });
+    return complete ? due.filter(day => day === age) : [];
+  }
+  const fields = Object.values(METRIC_ALIASES).map(names => parseDailyTrend(rows, names));
+  return due.filter(day => {
+    for (let offset = 0; offset < day; offset++) {
+      const key = toShanghaiDateKey(new Date(Date.parse(published) + offset * 86_400_000));
+      if (fields.some(values => !Object.hasOwn(values, key))) return false;
+    }
+    return true;
+  });
 }
 
 export function toShanghaiDateKey(value: Date | string): string {
@@ -160,7 +180,7 @@ export function computeXhsSnapshot(
   }
 
   const metadata = parseXhsMetadata(rows);
-  const derivedRate = result.impression > 0 ? (result.view / result.impression) * 100 : null;
+  const derivedRate = result.impression > 0 && result.view <= result.impression ? (result.view / result.impression) * 100 : null;
 
   return {
     daysSincePublish: targetDay,
@@ -170,8 +190,8 @@ export function computeXhsSnapshot(
     collect: result.collect || 0,
     commentCount: result.commentCount || 0,
     shareCount: result.shareCount || 0,
-    coverClickRate: useDailyTrend && derivedRate !== null
-      ? Number(derivedRate.toFixed(2))
+    coverClickRate: useDailyTrend
+      ? (derivedRate === null ? null : Number(derivedRate.toFixed(2)))
       : metadata.directCoverClickRate,
   };
 }

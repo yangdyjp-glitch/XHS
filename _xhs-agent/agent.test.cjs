@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const test = require("node:test");
 
-const { server, allowedOrigins, getBrowserProfiles, resolveNoteId } = require("./agent.js");
+const { server, allowedOrigins, hasDetail, creatorName, creatorListDetail, coverUrlFor, normalizeOpencliError, getBrowserProfiles, resolveNoteId } = require("./agent.js");
 
 test("adds the configured TYAI origin and keeps local preview on loopback", () => {
   const portal = "https://test-tyai.example";
@@ -86,4 +86,34 @@ test("resolves missing note IDs from Xiaohongshu and RedNote URLs", () => {
   assert.equal(resolveNoteId(undefined, `https://www.rednote.com/explore/${noteId}?xsec_token=abc`), noteId);
   assert.equal(resolveNoteId(noteId.toUpperCase(), ""), noteId);
   assert.equal(resolveNoteId(null, "https://www.xiaohongshu.com/explore/not-an-id"), null);
+});
+
+test("requires an exact creator note match and never uses list totals as dated metrics", () => {
+  const id = "a".repeat(24);
+  assert.equal(creatorName({ data: [{ field: "Name", value: " 账号 " }] }), "账号");
+  assert.equal(creatorName([{ metric: "昵称", value: "运营" }]), "运营");
+  assert.equal(hasDetail([{metric:"note_id",value:id},{metric:"title",value:"  "}], id), false);
+  assert.equal(hasDetail([{metric:"观看数",value:0}], id), true);
+  assert.throws(() => hasDetail([{metric:"note_id",value:"b".repeat(24)}], id), /AUTH_REQUIRED/);
+  const list = [{id, title:"真实标题", date:"2026-03-03", views:20}];
+  assert.deepEqual(creatorListDetail(list, "b".repeat(24)), []);
+  assert.deepEqual(creatorListDetail(list, id), [
+    {metric:"title",value:"真实标题"}, {metric:"published_at",value:"2026-03-03"}
+  ]);
+  assert.equal(normalizeOpencliError({status:66,stderr:'{"code":"SECURITY_BLOCK"}'}).code, "SECURITY_BLOCK");
+});
+
+test("cover redirects must point to the expected note on the platform", async () => {
+  const id="a".repeat(24);
+  const short="http://xhslink.com/o/abc";
+  const url="https://www.xiaohongshu.com/discovery/item/"+id;
+  const redirect=location=>async (requested, opts)=>{
+    assert.equal(requested, "https://xhslink.com/o/abc");
+    assert.equal(opts.redirect,"manual");
+    return new Response(null,{status:302,headers:{location}});
+  };
+  assert.equal(await coverUrlFor(short,id,redirect(url)),url);
+  assert.equal(await coverUrlFor(short,id,redirect(url.replace(id,"b".repeat(24)))),null);
+  assert.equal(await coverUrlFor(short,id,redirect(url.replace(".com/",".com.example/"))),null);
+  assert.equal(await coverUrlFor("https://outside.example/explore/"+id,id),null);
 });

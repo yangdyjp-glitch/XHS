@@ -6,7 +6,7 @@ const path = require("path");
 
 const PORT = 19527;
 const UPGRADE_PORT = 19528;
-const AGENT_VERSION = "2.5.1";
+const AGENT_VERSION = "2.6.0";
 const AGENT_SERVICE = "compass-collector";
 const OPENCLI_DAEMON_STATUS_URL = "http://127.0.0.1:19825/status";
 function allowedOrigins(portalAddress) {
@@ -95,7 +95,12 @@ function normalizeOpencliError(err) {
   const message = jsonError?.message || matchField(raw, "message") || firstLine(raw);
   const help = jsonError?.help || matchField(raw, "help") || "";
 
-  if (code === "EMPTY_RESULT" || raw.includes("returned no data") || err.status === 66) {
+  if (/SECURITY_BLOCK|CAPTCHA|RATE_LIMIT|AUTH_REQUIRED|LOGIN_REQUIRED/i.test(code) ||
+      /SECURITY_BLOCK|CAPTCHA|安全验证|访问受限/i.test(raw)) {
+    return { ok: false, code: /SECURITY_BLOCK|CAPTCHA|安全验证|访问受限/i.test(raw) ? "SECURITY_BLOCK" : code,
+      error: "请检查平台访问状态与创作账号。", exitCode: err.status };
+  }
+  if (code === "EMPTY_RESULT" || raw.includes("returned no data") || (!code && err.status === 66)) {
     return {
       ok: false,
       code: "EMPTY_RESULT",
@@ -113,6 +118,17 @@ function normalizeOpencliError(err) {
     help: help || "请确认本地助手、OpenCLI、Chrome 登录状态正常后重试。",
     exitCode: err.status,
   };
+}
+
+// An ID-only response may occur on the creator detail screen even for unavailable notes.
+function hasDetail(rows, id) {
+  const reported = rows.find(row => row.metric === "note_id")?.value;
+  if (reported && String(reported).trim().toLowerCase() !== id)
+    throw new Error("AUTH_REQUIRED 返回的笔记与所选记录不符，请重新检测账号");
+  return rows.some(row =>
+    (["title", "published_at", "标题", "发布时间"].includes(row.metric) && String(row.value ?? "").trim()) ||
+    (/^(曝光数?|观看数?|阅读数?)$/.test(row.metric) && /\d/.test(String(row.value ?? ""))) ||
+    (/^按[天日]\//.test(row.metric) && String(row.extra ?? "").includes("=")));
 }
 
 function corsHeaders(origin) {
@@ -172,13 +188,19 @@ function isRednoteUrl(noteUrl) {
   return host === "rednote.com" || host.endsWith(".rednote.com");
 }
 
-function publishedAtFromNoteId(noteId) {
-  const value = String(noteId || "");
-  if (!/^[a-f0-9]{24}$/i.test(value)) return null;
-  const timestamp = Number.parseInt(value.slice(0, 8), 16);
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  if (!Number.isFinite(timestamp) || timestamp < 1_000_000_000 || timestamp > nowSeconds + 600) return null;
-  return new Date(timestamp * 1000).toISOString();
+function creatorName(input) {
+  const data = input?.data ?? input;
+  const value = Array.isArray(data)
+    ? data.find(row => /^(name|昵称|账号名称|nickname)$/i.test(row.metric || row.field))?.value
+    : data?.nickname || data?.username || data?.userName || data?.name;
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function readCreator(profile) {
+  const raw = runOpencli(["xiaohongshu", "creator-profile", "-f", "json"], 30000, profile);
+  const name = creatorName(JSON.parse(raw));
+  if (!name) throw new Error("AUTH_REQUIRED 请登录小红书创作者后台");
+  return { logged_in: true, username: name, source: "creator" };
 }
 
 function parseRows(raw) {
@@ -188,24 +210,42 @@ function parseRows(raw) {
   return [];
 }
 
-function publicRednoteRowsToDetail(rows, noteId, fallbackTitle) {
-  const getValue = (...names) => rows.find((row) => names.includes(String(row?.field ?? row?.metric ?? "")))?.value;
-  const existingTitle = String(fallbackTitle || "").trim();
-  const usableFallbackTitle = existingTitle && existingTitle !== "待同步" ? existingTitle : "";
-  const title = String(getValue("title", "标题") || usableFallbackTitle || `RedNote 帖子 ${String(noteId).slice(-8)}`).trim();
-  const publishedAt = publishedAtFromNoteId(noteId);
-  if (!publishedAt) throw new Error("Unable to derive publish time from RedNote note ID");
-  return [
-    { section: "元数据", metric: "title", value: title },
-    { section: "元数据", metric: "published_at", value: publishedAt },
-    { section: "公开数据", metric: "点赞数", value: getValue("likes", "点赞") || 0 },
-    { section: "公开数据", metric: "收藏数", value: getValue("collects", "收藏") || 0 },
-    { section: "公开数据", metric: "评论数", value: getValue("comments", "评论") || 0 },
-  ];
+// A list match can repair metadata only. Cumulative totals cannot fill historic T+N slots.
+function creatorListDetail(rows, id) {
+  const match = rows.find(row => String(row.id || "").toLowerCase() === id);
+  if (!match) return [];
+  const data = [];
+  if (match.title && String(match.title).trim() !== "待同步")
+    data.push({ metric: "title", value: String(match.title).trim() });
+  if (match.date && /^\d{4}[-年/]/.test(String(match.date)))
+    data.push({ metric: "published_at", value: String(match.date).trim() });
+  return data;
 }
 
-function shortError(error) {
-  return String(error?.message || error || "unknown error").replace(/\s+/g, " ").slice(0, 280);
+function isBlocked(error) {
+  const {code, error: message} = normalizeOpencliError(error);
+  return /SECURITY_BLOCK|CAPTCHA|RATE_LIMIT|AUTH_REQUIRED|LOGIN_REQUIRED|验证|限流|访问频繁|登录失效|禁止访问|\b(?:401|403|429)\b/i.test(code + " " + message);
+}
+
+// Use the original share destination only for the duration of this request.
+async function coverUrlFor(raw, noteId, request = fetch) {
+  try {
+    let url = new URL(raw);
+    if (/^(www\.)?xhslink\.com$/i.test(url.hostname)) {
+      if (!/^\/(o|a)\/[a-z0-9_-]{3,96}\/?$/i.test(url.pathname)) return null;
+      const res = await request("https://xhslink.com" + url.pathname, {
+        redirect:"manual", credentials:"omit", signal:AbortSignal.timeout(12000),
+      });
+      await res.body?.cancel();
+      if (![301,302,303,307,308].includes(res.status)) return null;
+      url = new URL(res.headers.get("location"));
+    }
+    if (!/^(?:https?):$/.test(url.protocol) || url.username || url.password || url.port ||
+        !/^(?:www\.)?(?:xiaohongshu|rednote)\.com$/i.test(url.hostname) ||
+        resolveNoteId(null,url.href) !== noteId) return null;
+    url.protocol = "https:";
+    return url.href;
+  } catch { return null; }
 }
 
 async function getBrowserProfiles(statusUrl = OPENCLI_DAEMON_STATUS_URL) {
@@ -289,7 +329,8 @@ function readCover(noteUrl, noteId, profile) {
       ? "image/gif"
       : "image/jpeg";
     return { noteId, mimeType, base64: buffer.toString("base64") };
-  } catch {
+  } catch (error) {
+    if (isBlocked(error)) throw error;
     return null;
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });
@@ -332,18 +373,13 @@ const server = http.createServer(async (req, res) => {
     try {
       const requestUrl = new URL(req.url, `http://127.0.0.1:${PORT}`);
       const profile = requestUrl.searchParams.get("profile") || undefined;
-      let raw;
-      try {
-        raw = runOpencli(["xiaohongshu", "whoami", "-f", "json"], 60000, profile);
-      } catch {
-        raw = runOpencli(["xiaohongshu", "creator-profile", "-f", "json"], 60000, profile);
-      }
-      const data = JSON.parse(raw);
+      const data = readCreator(profile);
       res.writeHead(200, headers);
       res.end(JSON.stringify({ ok: true, data }));
     } catch (err) {
       res.writeHead(200, headers);
-      res.end(JSON.stringify(normalizeOpencliError(err)));
+      const issue = normalizeOpencliError(err);
+      res.end(JSON.stringify({ ...issue, data: { logged_in: false } }));
     }
     return;
   }
@@ -357,10 +393,18 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: "无法从帖子链接识别 24 位笔记 ID，请重新登记完整的小红书链接" }));
         return;
       }
-      let data;
-      let source = "creator";
-      let metricsAvailable = true;
-      let warning = null;
+      if (body.expectedCreator) {
+        try {
+          const creator = readCreator(body.profile);
+          if (creator.username !== String(body.expectedCreator).trim())
+            throw new Error("创作账号已切换");
+        } catch {
+          res.writeHead(200,headers);
+          res.end(JSON.stringify({ok:false,code:"AUTH_REQUIRED",error:"创作账号已变更或无法核实，请重新检测。"}));
+          return;
+        }
+      }
+      let data, source = "creator", metricsAvailable = true;
       try {
         const raw = runOpencli(
           ["xiaohongshu", "creator-note-detail", noteId, "-f", "json"],
@@ -368,30 +412,33 @@ const server = http.createServer(async (req, res) => {
           body.profile,
         );
         data = parseRows(raw);
-        if (data.length === 0) throw new Error("Xiaohongshu creator backend returned no detail rows");
+        if (!hasDetail(data, noteId)) throw new Error("EMPTY_RESULT");
       } catch (creatorError) {
-        if (!isRednoteUrl(body.noteUrl)) throw creatorError;
-        metricsAvailable = false;
+        if (isBlocked(creatorError) || normalizeOpencliError(creatorError).code !== "EMPTY_RESULT") throw creatorError;
         try {
-          const raw = runOpencli(
-            ["rednote", "note", String(body.noteUrl), "-f", "json"],
-            120000,
-            body.profile,
-          );
-          const publicRows = parseRows(raw);
-          if (publicRows.length === 0) throw new Error("RedNote public page returned no rows");
-          data = publicRednoteRowsToDetail(publicRows, noteId, body.fallbackTitle);
-          source = "rednote-public";
-          warning = "已读取 RedNote 公开资料；创作后台指标不可用，请在“数据录入”中手工填写 T+N 数据。";
-        } catch (publicError) {
-          data = publicRednoteRowsToDetail([], noteId, body.fallbackTitle);
-          source = "rednote-id";
-          warning = `RedNote 页面未返回完整资料，已按帖子 ID 识别发布时间；请手工录入 T+N 数据。后台：${shortError(creatorError)}；公开页：${shortError(publicError)}`;
+          const list = runOpencli(["xiaohongshu","creator-notes","--limit","50","-f","json"], 35000, body.profile);
+          data = creatorListDetail(parseRows(list),noteId);
+        } catch (listError) {
+          if (isBlocked(listError)) throw listError;
+          data = [];
         }
+        source = "creator-list";
+        if (!data.length && isRednoteUrl(body.noteUrl)) {
+          const url = await coverUrlFor(body.noteUrl,noteId);
+          if (!url) throw creatorError;
+          const raw = runOpencli(["rednote","note",url,"-f","json"],60000,body.profile);
+          const rows = parseRows(raw);
+          const title = rows.find(r => ["title","标题"].includes(r.metric || r.field))?.value;
+          if (title) data = [{metric:"title",value:title}];
+          source = "rednote-public";
+        }
+        if (!data.length) throw creatorError;
+        metricsAvailable = false;
       }
-      const cover = body.includeCover ? readCover(body.noteUrl, noteId, body.profile) : null;
+      const coverUrl = body.includeCover ? await coverUrlFor(body.noteUrl,noteId) : null;
+      const cover = coverUrl ? readCover(coverUrl,noteId,body.profile) : null;
       res.writeHead(200, headers);
-      res.end(JSON.stringify({ ok: true, data, cover, source, metricsAvailable, warning }));
+      res.end(JSON.stringify({ ok: true, data, cover, source, metricsAvailable }));
     } catch (err) {
       res.writeHead(200, headers);
       res.end(JSON.stringify(normalizeOpencliError(err)));
@@ -426,4 +473,4 @@ if (require.main === module) {
   server.listen(port, "127.0.0.1");
 }
 
-module.exports = { server, allowedOrigins, getNoteHost, isRednoteUrl, publishedAtFromNoteId, publicRednoteRowsToDetail, getBrowserProfiles, resolveNoteId };
+module.exports = { server, allowedOrigins, getNoteHost, isRednoteUrl, creatorName, hasDetail, normalizeOpencliError, creatorListDetail, coverUrlFor, getBrowserProfiles, resolveNoteId };
