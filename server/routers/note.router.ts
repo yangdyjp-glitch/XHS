@@ -1,12 +1,13 @@
 import { z } from "zod";
-import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
 import { accounts, metricSnapshots, notes, topics, users } from "../../drizzle/schema.js";
 import { SNAPSHOT_DAYS } from "../../shared/enums.js";
-import { extractNoteUrl, extractXhsNoteId, isSupportedXhsNoteUrl } from "../../shared/url.js";
-import { syncPlan, toShanghaiDateKey } from "../../shared/xhsSync.js";
+import { extractNoteUrl, extractXhsNoteId, isSupportedXhsNoteUrl, xhsShortLink } from "../../shared/url.js";
+import { resolveSharedNote } from "../_core/short-link.js";
+import { syncPlan, syncTitle, toShanghaiDateKey } from "../../shared/xhsSync.js";
 import { getAccessibleAccountIds } from "../accountAccess.js";
 
 type CurrentUser = { id: number; role: string };
@@ -20,7 +21,7 @@ async function assertAccountAccess(user: CurrentUser, accountId: number) {
 
 async function assertNoteAccess(user: CurrentUser, noteId: number) {
   const [note] = await db
-    .select({ id: notes.id, accountId: notes.accountId, registeredBy: notes.registeredBy })
+    .select({ id: notes.id, accountId: notes.accountId, registeredBy: notes.registeredBy, xhsNoteUrl: notes.xhsNoteUrl, externalNoteId: notes.externalNoteId })
     .from(notes)
     .where(eq(notes.id, noteId))
     .limit(1);
@@ -63,7 +64,7 @@ export const noteRouter = router({
     const accountId=input.accountId ?? (ctx.user.role==="leader"?active[0]?.id:undefined);
     if(accountId!=null&&!active.some(a=>a.id===accountId))throw new TRPCError({code:"FORBIDDEN",message:"请重新选择可用账号"});
     if(accountId==null)return {active,accountId:null,posts:[]};
-    const rows=await db.select({id:notes.id,finalTitle:notes.finalTitle,coverImage:notes.coverImage,
+    const rows=await db.select({id:notes.id,externalNoteId:notes.externalNoteId,finalTitle:notes.finalTitle,coverImage:notes.coverImage,
       publishedAt:notes.publishedAt,xhsNoteUrl:notes.xhsNoteUrl,syncError:notes.syncError,syncStatus:notes.syncStatus,lastSyncedAt:notes.lastSyncedAt})
       .from(notes).leftJoin(topics,eq(notes.topicId,topics.id))
       .where(and(eq(notes.accountId,accountId),eq(notes.status,"live"),or(isNull(notes.topicId),isNull(topics.deletedAt))))
@@ -91,19 +92,22 @@ export const noteRouter = router({
       }> = [];
 
       for (const raw of input.urls) {
-        const cleanUrl = extractNoteUrl(raw);
-        const externalNoteId = extractXhsNoteId(cleanUrl);
-        if (!cleanUrl || !externalNoteId || !isSupportedXhsNoteUrl(cleanUrl)) {
-          results.push({ raw, status: "invalid", message: "不是支持的小红书完整笔记链接" });
+        const short = xhsShortLink(raw);
+        const cleanUrl = short ?? extractNoteUrl(raw);
+        const externalNoteId = short ? null : extractXhsNoteId(cleanUrl);
+        if (!cleanUrl || (!short && (!externalNoteId || !isSupportedXhsNoteUrl(cleanUrl)))) {
+          results.push({ raw, status: "invalid", message: "请使用小红书或 RedNote 笔记链接" });
           continue;
         }
-        if (seen.has(externalNoteId)) continue;
-        seen.add(externalNoteId);
+        const identity = externalNoteId ?? cleanUrl;
+        if (seen.has(identity)) continue;
+        seen.add(identity);
 
         const [existing] = await db
           .select({ id: notes.id, accountId: notes.accountId })
           .from(notes)
-          .where(eq(notes.externalNoteId, externalNoteId))
+          .where(externalNoteId ? eq(notes.externalNoteId, externalNoteId) :
+            inArray(notes.xhsNoteUrl, [cleanUrl, cleanUrl.replace(/^https:/, "http:")]))
           .limit(1);
         if (existing) {
           results.push({
@@ -121,7 +125,8 @@ export const noteRouter = router({
             topicId: null,
             accountId: input.accountId,
             finalTitle: "待同步",
-            xhsNoteUrl: cleanUrl,
+            xhsNoteUrl: cleanUrl.length <= 500 ? cleanUrl :
+              (new URL(cleanUrl).hostname.endsWith("rednote.com") ? "https://www.rednote.com" : "https://www.xiaohongshu.com") + "/explore/" + externalNoteId,
             externalNoteId,
             publishedAt: null,
             registeredBy: ctx.user.id,
@@ -188,6 +193,34 @@ export const noteRouter = router({
       });
     }),
 
+  resolveLink: protectedProcedure
+    .input(z.object({ id: z.number().int().positive(), fullUrl: z.string().trim().max(2048).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const note = await assertNoteAccess(ctx.user, input.id);
+      if (note.externalNoteId) return { externalNoteId: note.externalNoteId };
+      const direct = isSupportedXhsNoteUrl(note.xhsNoteUrl) ? extractXhsNoteId(note.xhsNoteUrl) : null;
+      const externalNoteId = direct ?? (input.fullUrl !== undefined
+        ? (isSupportedXhsNoteUrl(input.fullUrl) ? extractXhsNoteId(input.fullUrl) : null)
+        : await resolveSharedNote(note.xhsNoteUrl).catch(() => null));
+      if (!externalNoteId) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "未解析出笔记 ID，请补充原笔记的完整链接" });
+      }
+      return db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${externalNoteId}))`);
+        const [existing] = await tx.select({ id: notes.id }).from(notes)
+          .where(eq(notes.externalNoteId, externalNoteId)).limit(1);
+        if (existing && existing.id !== note.id) {
+          throw new TRPCError({ code: "CONFLICT", message: "该笔记已登记，请核对重复链接" });
+        }
+        const [saved] = await tx.update(notes).set({ externalNoteId })
+          .where(and(eq(notes.id, note.id), eq(notes.accountId, note.accountId),
+            or(isNull(notes.externalNoteId), eq(notes.externalNoteId, ""), eq(notes.externalNoteId, externalNoteId))))
+          .returning({ externalNoteId: notes.externalNoteId });
+        if (!saved) throw new TRPCError({ code: "CONFLICT", message: "帖子已变更，请刷新后重试" });
+        return { externalNoteId };
+      });
+    }),
+
   syncQueue: protectedProcedure
     .input(z.object({ accountId: z.number() }))
     .query(async ({ ctx, input }) => {
@@ -211,19 +244,6 @@ export const noteRouter = router({
         ));
       if (noteRows.length === 0) return [];
 
-      // Repair legacy rows created before external_note_id was stored. The local agent also
-      // resolves the ID from the URL, but persisting it here keeps subsequent syncs consistent.
-      for (const note of noteRows) {
-        if (note.externalNoteId) continue;
-        const externalNoteId = extractXhsNoteId(note.xhsNoteUrl);
-        if (!externalNoteId) continue;
-        note.externalNoteId = externalNoteId;
-        await db
-          .update(notes)
-          .set({ externalNoteId })
-          .where(eq(notes.id, note.id));
-      }
-
       const recorded = await db
         .select({ noteId: metricSnapshots.noteId, day: metricSnapshots.daysSincePublish })
         .from(metricSnapshots)
@@ -245,7 +265,7 @@ export const noteRouter = router({
   applySync: protectedProcedure
     .input(z.object({
       id: z.number(),
-      title: z.string().trim().min(1).max(200),
+      title: z.string().trim().min(1).transform(syncTitle),
       publishedAt: z.string().datetime(),
       coverImage: z.string().url().optional(),
       snapshots: z.array(snapshotInput).max(SNAPSHOT_DAYS.length),
@@ -266,36 +286,35 @@ export const noteRouter = router({
         lastSyncedAt: new Date(),
       };
       if (input.coverImage) update.coverImage = input.coverImage;
-      await db.update(notes).set(update).where(eq(notes.id, input.id));
+      const savedSnapshots = await db.transaction(async tx => {
+        let saved = 0;
+        await tx.update(notes).set(update).where(eq(notes.id, input.id));
 
-      for (const snapshot of input.snapshots) {
-        const data = {
-          noteId: input.id,
-          snapshotDate: snapshotDate(publishedAt, snapshot.daysSincePublish),
-          daysSincePublish: snapshot.daysSincePublish,
-          impression: snapshot.impression,
-          view: snapshot.view,
-          likeCount: snapshot.likeCount,
-          collect: snapshot.collect,
-          commentCount: snapshot.commentCount,
-          shareCount: snapshot.shareCount,
-          coverClickRate: snapshot.coverClickRate ?? null,
-          recordedBy: ctx.user.id,
-          notes: "auto-fetch via platform",
-        };
-        const [existing] = await db
-          .select({ id: metricSnapshots.id })
-          .from(metricSnapshots)
-          .where(and(
-            eq(metricSnapshots.noteId, input.id),
-            eq(metricSnapshots.daysSincePublish, snapshot.daysSincePublish),
-          ))
-          .limit(1);
-        if (existing) await db.update(metricSnapshots).set(data).where(eq(metricSnapshots.id, existing.id));
-        else await db.insert(metricSnapshots).values(data);
-      }
+        for (const snapshot of input.snapshots) {
+          const data = {
+            noteId: input.id,
+            snapshotDate: snapshotDate(publishedAt, snapshot.daysSincePublish),
+            daysSincePublish: snapshot.daysSincePublish,
+            impression: snapshot.impression,
+            view: snapshot.view,
+            likeCount: snapshot.likeCount,
+            collect: snapshot.collect,
+            commentCount: snapshot.commentCount,
+            shareCount: snapshot.shareCount,
+            coverClickRate: snapshot.coverClickRate ?? null,
+            recordedBy: ctx.user.id,
+            notes: "auto-fetch via platform",
+          };
+          // A manual entry may have been saved after the queue was read.
+          const inserted = await tx.insert(metricSnapshots).values(data)
+            .onConflictDoNothing({ target: [metricSnapshots.noteId, metricSnapshots.daysSincePublish] })
+            .returning({ id: metricSnapshots.id });
+          saved += inserted.length;
+        }
+        return saved;
+      });
 
-      return { success: true, savedSnapshots: input.snapshots.length };
+      return { success: true, savedSnapshots };
     }),
 
   markSyncError: protectedProcedure

@@ -8,7 +8,8 @@ import { useAuth } from "../hooks/useAuth.js";
 import "./posts-page.css";
 import NoteLink from "../components/ui/NoteLink.js";
 import { SNAPSHOT_DAYS } from "@shared/enums.js";
-import { syncPlan, computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, parseXhsMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
+import { syncIssue } from "@shared/syncIssue.js";
+import { syncPlan, computeXhsSnapshot, getDueSnapshotDays, hasXhsDailyTrend, syncMetadata, type XhsDetailRow } from "@shared/xhsSync.js";
 import agentUpdateUrl from "../../../_xhs-agent/agent.js?url";
 
 type AgentStatus = "checking" | "online" | "offline" | "outdated";
@@ -56,6 +57,8 @@ export default function PostsPage() {
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("checking");
   const [agentUrl, setAgentUrl] = useState<string | null>(null);
   const [xhsAccount, setXhsAccount] = useState<string>("");
+  const profileRequest = useRef(0);
+  const [checkingAccount, setCheckingAccount] = useState(false);
   const [browserProfiles, setBrowserProfiles] = useState<BrowserProfile[]>([]);
   const [selectedProfile, setSelectedProfile] = useState("");
   const [profileError, setProfileError] = useState("");
@@ -70,28 +73,39 @@ export default function PostsPage() {
     return ()=>{clearInterval(timer);window.removeEventListener('focus',tick);};
   },[]);
   const registerMutation = trpc.note.registerLinks.useMutation();
+  const resolveMutation = trpc.note.resolveLink.useMutation();
   const applySyncMutation = trpc.note.applySync.useMutation();
   const markErrorMutation = trpc.note.markSyncError.useMutation();
   const deleteMutation = trpc.note.delete.useMutation({ onSuccess: () => postsQuery.refetch() });
 
-  const checkWhoami = async (url: string, profile?: string) => {
+  const checkWhoami = async (url: string, profile: string) => {
+    const request = ++profileRequest.current;
     setXhsAccount("");
-    const suffix = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+    setCheckingAccount(true);
     try {
-      const response = await fetch(`${url}/whoami${suffix}`, { signal: AbortSignal.timeout(15_000) });
+      const response = await fetch(url + "/whoami?profile=" + encodeURIComponent(profile), {
+        cache: "no-store", signal: AbortSignal.timeout(35000),
+      });
       const result = await response.json();
-      if (result.ok) {
-        const raw = result.data;
+      if (request !== profileRequest.current) return;
+      const raw = result.data;
+      if (raw?.logged_in === false || raw?.loggedIn === false) {
+        setXhsAccount("未登录");
+      } else if (response.ok && result.ok) {
         const name = raw?.nickname || raw?.username || raw?.name || raw?.userName
           || (Array.isArray(raw) ? raw.find((row: any) => row.metric === "昵称")?.value : "");
-        setXhsAccount(name || "已登录");
+        setXhsAccount(String(name || "已登录").trim());
       }
     } catch {
-      setXhsAccount("");
+      // A timed-out identity check is inconclusive. Ask before reading a batch.
+    } finally {
+      if (request === profileRequest.current) setCheckingAccount(false);
     }
   };
 
   const checkAgent = async () => {
+    profileRequest.current++;
+    setCheckingAccount(false);
     setAgentStatus("checking");
     setAgentUrl(null);
     setXhsAccount("");
@@ -161,12 +175,21 @@ export default function PostsPage() {
       return;
     }
 
+    if (checkingAccount || xhsAccount === "未登录") {
+      setMessage(checkingAccount ? "正在核对 Chrome 登录账号，请稍后再试。" : "请在所选 Chrome 资料中登录对应创作账号，再点击重新检测。");
+      return;
+    }
+    if ((!xhsAccount || xhsAccount === "已登录") &&
+      !window.confirm("未能读取创作者昵称。请确认 Chrome 已登录“" + accountName + "”对应的账号后继续。")) return;
+    if (accountName && xhsAccount && xhsAccount !== "已登录" && xhsAccount.trim() !== accountName.trim() &&
+        !window.confirm("Chrome 当前登录“" + xhsAccount + "”，所选运营账号为“" + accountName + "”。请确认是同一账号后继续同步。")) return;
+
     setSyncing(true);
     let queue: Awaited<ReturnType<typeof utils.note.syncQueue.fetch>> = [];
     try {
       queue = await utils.note.syncQueue.fetch({ accountId });
-      if(failedOnly)queue=queue.filter(item=>postsQuery.data?.posts.some(row=>row.id===item.id&&row.syncStatus==="failed")
-        ||progress.some(row=>row.id===item.id&&row.status==="error"));
+      if (failedOnly) queue = queue.filter(item => item.syncStatus === "failed" ||
+        progress.some(row => row.id === item.id && row.status === "error"));
     } catch (error: any) {
       setMessage(error.message || "读取同步队列失败");
       setSyncing(false);
@@ -180,15 +203,19 @@ export default function PostsPage() {
       message: "等待抓取",
     })));
 
-    let failed=0, partial=0;
+    let failed = 0, partial = 0, empty = 0, attempted = 0;
+    let stopped = "";
     for (const item of queue) {
+      attempted++;
       try {
+        if (!item.externalNoteId) updateProgress(item.id, { message: "正在解析笔记链接…" });
+        const noteId = item.externalNoteId || (await resolveMutation.mutateAsync({ id: item.id })).externalNoteId;
         updateProgress(item.id, { status: "running", message: "正在读取小红书后台…" });
         const response = await fetch(`${agentUrl}/fetch`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            noteId: item.externalNoteId,
+            noteId,
             noteUrl: item.xhsNoteUrl,
             fallbackTitle: item.finalTitle,
             profile: selectedProfile || undefined,
@@ -198,18 +225,16 @@ export default function PostsPage() {
         });
         const result = await response.json();
         if (!response.ok || !result.ok || !Array.isArray(result.data)) {
-          throw new Error(result.error || "小红书后台未返回有效数据");
+          throw new Error([result.code, result.error || "小红书后台未返回有效数据"].filter(Boolean).join(" "));
         }
 
         const detail = result.data as XhsDetailRow[];
-        const metadata = parseXhsMetadata(detail);
-        if (!metadata.title || !metadata.publishedAt) {
-          throw new Error("未识别到帖子标题或发布时间，请确认当前 Chrome 登录了对应账号");
-        }
+        const metadata = syncMetadata(detail, item);
+        empty = 0;
         const dueDays = getDueSnapshotDays(metadata.publishedAt, item.existingDays);
         const hasDailyTrend = hasXhsDailyTrend(detail);
         const currentAge = Math.floor((Date.now() - new Date(metadata.publishedAt).getTime()) / 86_400_000);
-        const metricsAvailable = result.metricsAvailable !== false;
+        const metricsAvailable = result.metricsAvailable !== false && metadata.usable;
         const snapshotDays = !metricsAvailable
           ? []
           : hasDailyTrend
@@ -227,14 +252,15 @@ export default function PostsPage() {
           publishedAt: metadata.publishedAt,
           coverImage,
           snapshots,
-          warning: result.warning || (!metricsAvailable?"无自动指标，请人工补录":historicalTrendUnavailable?"历史趋势待补，可人工补录":undefined),
+          warning: !metricsAvailable ? "未取得自动指标，请核对账号或人工补录" :
+            historicalTrendUnavailable ? "历史趋势待补，可人工补录" : result.warning?.slice(0, 1000),
         });
         if(!metricsAvailable||historicalTrendUnavailable||result.warning)partial++;
         updateProgress(item.id, {
           title: metadata.title,
           status: "done",
           message: !metricsAvailable
-            ? "RedNote 资料已识别；请到“数据录入”手工填写到期指标"
+            ? "已读取笔记资料，未取得自动指标，请核对账号或人工补录"
             : historicalTrendUnavailable
             ? "资料已同步；后台暂未返回历史趋势，到期快照会在后续同步时继续补抓"
             : snapshots.length > 0
@@ -243,15 +269,27 @@ export default function PostsPage() {
         });
       } catch (error: any) {
         failed++;
-        const errorMessage = error.message || "同步失败";
-        updateProgress(item.id, { status: "error", message: errorMessage });
-        try { await markErrorMutation.mutateAsync({ id: item.id, message: errorMessage }); } catch { /* 保留原始错误 */ }
+        const issue = syncIssue(error.message);
+        updateProgress(item.id, { status: "error", message: issue.message });
+        try {
+          await markErrorMutation.mutateAsync({ id: item.id, message: issue.reason });
+        } catch {
+          stopped = "未能保存失败原因，请检查网络和账号权限。";
+          break;
+        }
+        empty = issue.key === "empty" ? empty + 1 : 0;
+        if (empty >= 3 || ["network", "auth", "limit"].includes(issue.key)) {
+          stopped = issue.action;
+          break;
+        }
       }
     }
 
+    if (stopped) setProgress(current => current.slice(0, attempted));
     await postsQuery.refetch();
     setSyncing(false);
-    setMessage(queue.length ? `同步成功 ${queue.length-failed-partial} 篇，失败 ${failed} 篇，待补录或核对 ${partial} 篇。` : "没有符合条件的待同步帖子。");
+    setMessage(queue.length ? `同步成功 ${attempted - failed - partial} 篇，失败 ${failed} 篇，待补录或核对 ${partial} 篇。` +
+      (stopped ? `同步已暂停，未处理 ${queue.length - attempted} 篇。${stopped}` : "") : "没有符合条件的待同步帖子。");
   };
 
   const handleRegister = async () => {
@@ -260,7 +298,7 @@ export default function PostsPage() {
     setReceipt([]);setProgress([]);
     if(urls.length>50){setMessage("每批最多 50 条链接，请分批登记。");return;}
     if (urls.length === 0) {
-      setMessage("请至少粘贴一个小红书完整链接，每行一个或直接连续粘贴。 ");
+      setMessage("请至少粘贴一个小红书笔记链接，每行一个或直接连续粘贴。 ");
       return;
     }
     setMessage("");
@@ -290,18 +328,29 @@ export default function PostsPage() {
       "到期缺数":!!plan.missingDays.length,"同步异常":post.syncStatus==="failed",
       "人工补录":plan.missingDays.length>0&&!!post.syncError&&post.syncStatus==="synced"
     };
-    return {...post,...plan,flags};
+    const issue = post.syncStatus === "failed" ? syncIssue(post.syncError) : null;
+    return {...post,...plan,flags,issue,syncError:issue?.message ?? post.syncError};
   }),[postsQuery.data,now]);
   const stats={total:rows.length,pending:rows.filter(r=>r.pending).length,completed:rows.filter(r=>r.metrics.length>=SNAPSHOT_DAYS.length).length};
   const term = query.trim().toLowerCase();
   const visible = rows.filter(row => row.flags[filter] &&
     (!term || [row.finalTitle, row.xhsNoteUrl].some(value => value?.toLowerCase().includes(term))));
-  const busy = registerMutation.isPending || syncing;
-  const canSync = agentStatus === "online" && !!selectedProfile && !!agentUrl;
+  const busy = resolveMutation.isPending || registerMutation.isPending || syncing;
+  const canSync = agentStatus === "online" && !!selectedProfile && !!agentUrl && !checkingAccount && xhsAccount !== "未登录";
   const accountName = postsQuery.data?.active.find(a => a.id === accountId)?.accountName;
   const hasFailures = rows.some(r => r.flags["同步异常"]) || progress.some(p => p.status === "error");
   const [view, setView] = useState<"list" | "cards">("list");
   type Post = (typeof visible)[number];
+  const repairLink = (post: Post) => !post.externalNoteId && post.issue?.key === "link" &&
+    <button type="button" disabled={busy} className="posts-link" onClick={async () => {
+      const fullUrl = window.prompt("请粘贴这篇笔记的完整链接。确认后将绑定到原记录，保留快照。", "");
+      if (!fullUrl?.trim()) return;
+      try {
+        await resolveMutation.mutateAsync({ id: post.id, fullUrl: fullUrl.trim() });
+        await postsQuery.refetch();
+        setMessage("已绑定笔记 ID，请点击“仅重试失败项”。");
+      } catch (err: any) { setMessage(err.message || "请核对原笔记完整链接"); }
+    }}>补充完整链接</button>;
   const status = (post: Post) => post.flags["同步异常"] ? "同步异常" :
     post.flags["人工补录"] ? "人工补录" : post.flags["资料待补"] ? "资料待补" :
     post.flags["到期缺数"] ? "到期缺数" : post.syncStatus === "synced" ? "已同步" : "等待自动同步";
@@ -373,7 +422,7 @@ export default function PostsPage() {
               onClick={() => setRegisterOpen(open => !open)}>{registerOpen ? "收起" : "展开登记"}</button>
           </div>
           <div id="registration-form" hidden={!registerOpen}>
-            <p className="posts-hint">粘贴小红书或 RedNote 完整链接，每批最多 50 条。同步时更新首图、真实发布时间和到期快照。</p>
+            <p className="posts-hint">粘贴小红书短链接、完整链接或 RedNote 笔记链接，每批最多 50 条。同步时更新首图、真实发布时间和到期快照。</p>
             <textarea
               value={links}
               disabled={busy}
@@ -427,6 +476,8 @@ export default function PostsPage() {
               ))}
             </select>
           )}
+          {checkingAccount && <p className="posts-hint">正在核对 Chrome 登录账号…</p>}
+          {xhsAccount === "未登录" && <p className="text-xs text-[#991B1B]">请登录所选运营账号后重新检测。</p>}
           {xhsAccount && <p className="text-sm text-muted">小红书账号：<span className="text-ink font-medium">{xhsAccount}</span></p>}
           <div className="posts-stats grid grid-cols-3 gap-2 border-t border-hairline text-center">
             <div><div className="kpi-value text-xl">{stats.total}</div><div className="mono-data text-muted">帖子</div></div>
@@ -496,7 +547,8 @@ export default function PostsPage() {
                 <td className="amount">{number(post.latestMetric?.view)}</td>
                 <td className="amount">{number(post.latestMetric?.collect)}</td>
                 <td><span className={post.syncStatus === "failed" ? "text-[#991B1B]" : "text-accent"}>{status(post)}</span>
-                  {post.syncError && <p className="post-error">{post.syncError}</p>}
+                  {post.syncError && <p title={post.syncError} className="post-error">{post.issue?.reason || post.syncError}</p>}
+                  {repairLink(post)}
                   {!!post.missingDays.length && <span className="post-missing text-accent">待补 {post.missingDays.map(day=>"T+"+day).join("、")}</span>}
                 </td>
                 <td><div className="flex gap-1">{SNAPSHOT_DAYS.map(day => <span key={day} className={"text-xs px-1.5 py-0.5 rounded-sm "+
@@ -532,6 +584,7 @@ export default function PostsPage() {
                         {post.syncError}
                       </p>
                     )}
+                    {repairLink(post)}
                     {post.syncStatus !== "synced" && !post.syncError && <p className="text-xs text-[#991B1B] mt-1">等待自动同步</p>}
                     <div className="flex items-center gap-3 mt-2">
                       <NoteLink raw={post.xhsNoteUrl} className="text-xs text-accent hover:underline">查看帖子</NoteLink>

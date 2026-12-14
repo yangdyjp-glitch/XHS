@@ -68,7 +68,7 @@ function AppRoutes() {
         <section className="card-surface p-8 max-w-md">
           <h1 className="editorial-heading text-3xl mb-4">矩阵罗盘</h1>
           <p className="text-ink-soft mb-5">{user ? "请先在 TYAI 更新登录密码。" : "请在 TYAI 登录，并确认你的账号已获准使用矩阵罗盘。"}</p>
-          <a href={user ? "/account" : "/"} className="text-accent underline">{user ? "打开个人账号" : "返回 TYAI 工作台"}</a>
+          <a href={user ? "/account" : "/?view=workspace"} className="text-accent underline">{user ? "打开个人账号" : "返回 TYAI 工作台"}</a>
         </section>
       </main>
     );

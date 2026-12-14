@@ -49,6 +49,13 @@ export function extractXhsNoteId(raw?: string | null): string | null {
   return null;
 }
 
+/** Accept only official share paths. Never forward a share query or supplied authority. */
+export function xhsShortLink(raw?: string | null): string | null {
+  const url = extractNoteUrl(raw);
+  if (!url || !/^https?:\/\/(?:www\.)?xhslink\.com\/(?:o|a)\/[a-z0-9_-]{3,96}\/?(?:[?#].*)?$/i.test(url)) return null;
+  return "https://xhslink.com" + new URL(url).pathname.replace(/\/$/, "");
+}
+
 export function isSupportedXhsNoteUrl(raw?: string | null): boolean {
   const url = extractNoteUrl(raw);
   if (!url || !extractXhsNoteId(url)) return false;

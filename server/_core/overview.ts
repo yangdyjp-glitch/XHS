@@ -1,3 +1,4 @@
+import { syncIssue } from '../../shared/syncIssue.js';
 import { and, desc, eq, gte, isNull, lt, or } from 'drizzle-orm';
 import { db } from '../db.js';
 import { accounts, metricSnapshots, notes, topics, users } from '../../drizzle/schema.js';
@@ -7,7 +8,7 @@ export async function managementEvents({start,end}:{start:string;end:string}) {
   const live=and(eq(accounts.status,'active'),eq(notes.status,'live'),isNull(topics.deletedAt));
   const base={noteId:notes.id,subject:notes.finalTitle,account:accounts.accountName};
   const [posts,snapshots,topicsAdded]=await Promise.all([
-    db.select({...base,created:notes.createdAt,published:notes.publishedAt,who:users.name,last:notes.lastSyncedAt,status:notes.syncStatus})
+    db.select({...base,created:notes.createdAt,published:notes.publishedAt,who:users.name,last:notes.lastSyncedAt,status:notes.syncStatus,error:notes.syncError})
       .from(notes).innerJoin(accounts,eq(notes.accountId,accounts.id)).leftJoin(users,eq(notes.registeredBy,users.id))
       .leftJoin(topics,eq(notes.topicId,topics.id)).where(and(live,or(
         and(gte(notes.createdAt,from),lt(notes.createdAt,until)),
@@ -46,9 +47,11 @@ export async function managementEvents({start,end}:{start:string;end:string}) {
     const snapshot=latest.get(r.noteId);
     const failed=r.status==='failed';
     if(!failed&&(r.status!=='synced'||(snapshot&&Math.abs(+r.last- +snapshot)<60000)))continue;
+    const issue=failed ? syncIssue(r.error) : null;
     events.push({...common,id:'last:'+r.noteId+':'+r.last.getTime(),at:r.last,k:failed?'fail':'sync',
-      action:failed?'同步异常':'同步帖子信息',auto:true,who:'系统',info:r.account+(failed?' · 最近一次同步失败':' · 最近一次同步成功'),
-      ...(failed?{alert:['帖子同步失败',r.subject],note:'当前同步状态为失败，请在帖子管理核对内容和账号。'}:{})});
+      action:failed?'同步异常':'同步帖子信息',auto:true,who:'系统',info:r.account+' · '+(issue?.reason??'最近一次同步成功'),
+      ...(issue?{alert:['帖子同步失败',r.subject],note:issue.action,
+        fields:[['运营账号',r.account],['失败原因',issue.reason],['处理建议',issue.action]]}:{})});
   }
   for(const r of topicsAdded)events.push({id:'topic:'+r.id,at:r.at,k:'topic',action:'新建选题',subject:r.subject,who:r.who||'未记录',info:r.account});
   return {events,partial:[posts,snapshots,topicsAdded].some(list=>list.length>3000)};

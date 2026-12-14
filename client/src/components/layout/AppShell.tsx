@@ -1,3 +1,4 @@
+import { createElement } from 'react'
 import { Density } from "../Density.js";
 import { useAuth } from "../../hooks/useAuth.js";
 import { useState } from "react";
@@ -16,7 +17,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div className="flex-1 min-w-0">
-        <header className="ty-desk-bar"><span><GroupIcon name="PanelsTopLeft" />集团工作台<GroupIcon name="ChevronRight" size={13} />Compass<GroupIcon name="ChevronRight" size={13} /><b>{labels[location] || "工作台"}</b></span>{user && <Density key={user.id} account={user.id} />}<span><GroupIcon name="CalendarDays" size={15} />{new Date().toLocaleDateString("zh-CN",{year:"numeric", month:"long",day:"numeric",weekday:"long"})}</span></header>
+        <header className="ty-desk-bar"><span><GroupIcon name="PanelsTopLeft" />集团工作台<GroupIcon name="ChevronRight" size={13} />{createElement('tyai-module', null, 'Compass')}<GroupIcon name="ChevronRight" size={13} /><b>{labels[location] || "工作台"}</b></span>{user && <Density key={user.id} account={user.id} canAdjust={user.role === "leader"} />}<span><GroupIcon name="CalendarDays" size={15} />{new Date().toLocaleDateString("zh-CN",{year:"numeric", month:"long",day:"numeric",weekday:"long"})}</span></header>
         {/* Mobile header */}
         <header className="h-12 bg-[#0F172A] flex items-center px-4 lg:hidden">
           <button

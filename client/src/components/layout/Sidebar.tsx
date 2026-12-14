@@ -185,7 +185,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
         </div>
         <div className="ty-account__tools" role="group" aria-label="账号操作">
           {inPortal && <>
-            <a className="ty-account__action" href="/" aria-label="返回 TYAI 工作台" title="返回 TYAI 工作台">
+            <a className="ty-account__action" href="/?view=workspace" aria-label="返回 TYAI 工作台" title="返回 TYAI 工作台">
               <span className="ty-account__icon" data-icon="home" aria-hidden="true" />工作台
             </a>
             <a className="ty-account__action" href="/account" aria-label="个人账号" title="个人账号">

@@ -78,7 +78,7 @@ export default function AccountSelectPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-4 mt-4">
-          {inPortal && <a href="/" className="text-sm text-accent">返回 TYAI 工作台</a>}
+          {inPortal && <a href="/?view=workspace" className="text-sm text-accent">返回 TYAI 工作台</a>}
           <button
             onClick={logout}
             className="text-sm text-muted hover:text-[#991B1B] transition-colors"

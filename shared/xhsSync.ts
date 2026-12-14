@@ -48,30 +48,54 @@ function parseNullableNumber(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+export function syncTitle(title: string) {
+  return Array.from(title.trim()).slice(0, 200).join("");
+}
+
+function parsePublication(raw: string): string | null {
+  if (/^\d{10}(?:\d{3})?$/.test(raw)) {
+    return new Date(Number(raw) * (raw.length === 10 ? 1000 : 1)).toISOString();
+  }
+  const value = raw.replace(/[年/月]/g, "-").replace(/日/g, " ").trim();
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2})(\.\d+)?)?)?\s*(Z|[+-]\d\d:?\d\d)?$/i.exec(value);
+  if (!match) return null;
+  const [, y, m, d, h="0", min="0", sec="0", ms="", zone="+08:00"] = match;
+  if (+m < 1 || +m > 12 || +d < 1 || +d > new Date(Date.UTC(+y,+m,0)).getUTCDate() ||
+      +h > 23 || +min > 59 || +sec > 59) return null;
+  const two = (n: string) => n.padStart(2, "0");
+  const date = new Date(y+"-"+two(m)+"-"+two(d)+"T"+two(h)+":"+two(min)+":"+two(sec)+ms+zone);
+  return Number.isFinite(+date) ? date.toISOString() : null;
+}
+
 export function parseXhsMetadata(rows: XhsDetailRow[]) {
-  const title = normalizeText(findRow(rows, ["title", "标题"])?.value);
-  const rawPublishedAt = normalizeText(findRow(rows, ["published_at", "发布时间"])?.value);
+  const title = normalizeText(findRow(rows, ["title", "标题", "笔记标题", "note_title"])?.value);
+  const rawPublishedAt = normalizeText(findRow(rows, ["published_at", "发布时间", "publish_time", "publishedAt", "笔记发布时间", "发布日期"])?.value);
   const directCoverClickRate = parseNullableNumber(findRow(rows, ["封面点击率", "首图点击率"])?.value);
 
-  let publishedAt: string | null = null;
-  if (rawPublishedAt) {
-    const normalized = rawPublishedAt
-      .replace(/年|\//g, "-")
-      .replace(/月/g, "-")
-      .replace(/日/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    const hasTimeZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
-    const isoLike = normalized.replace(" ", "T");
-    const date = new Date(hasTimeZone ? isoLike : `${isoLike}+08:00`);
-    if (!Number.isNaN(date.getTime())) publishedAt = date.toISOString();
-  }
+  const publishedAt = parsePublication(rawPublishedAt);
 
   return {
     title: title || null,
     publishedAt,
     directCoverClickRate,
   };
+}
+
+export function hasXhsTotals(rows: XhsDetailRow[]) {
+  return [METRIC_ALIASES.impression, METRIC_ALIASES.view].every(aliases =>
+    parseNullableNumber(findRow(rows, aliases)?.value) !== null);
+}
+
+export function syncMetadata(rows: XhsDetailRow[], post: { finalTitle: string; publishedAt: string | Date | null }) {
+  const meta = parseXhsMetadata(rows);
+  const usable = hasXhsDailyTrend(rows) || hasXhsTotals(rows);
+  // Only fill a missing field if this fetch provided real metadata or metrics.
+  if (!meta.title && !meta.publishedAt && !usable) throw new Error("创作者后台未返回笔记数据");
+  const saved = post.finalTitle.trim();
+  const title = meta.title || (saved !== "待同步" ? saved : "");
+  const publishedAt = meta.publishedAt || (post.publishedAt && new Date(post.publishedAt).toISOString());
+  if (!title || !publishedAt) throw new Error("未识别到标题或发布时间");
+  return { title: syncTitle(title), publishedAt, usable };
 }
 
 function parseDailyTrend(rows: XhsDetailRow[], aliases: string[]): Record<string, number> {
