@@ -4,6 +4,11 @@ import { Router } from "wouter";
 import App from "./App.js";
 import { compassBase } from "./lib/module-path.js";
 import "./index.css";
+import "./filter-menu.css";
+import { installFilterMenus } from "./lib/filter-menu.js";
+
+const removeFilterMenus = installFilterMenus("compass");
+if (import.meta.hot) import.meta.hot.dispose(removeFilterMenus);
 
 if (compassBase) {
   const fontSheet = document.createElement("link");

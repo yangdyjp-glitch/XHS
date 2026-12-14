@@ -419,7 +419,7 @@ export default function PostsPage() {
           <h1 className="editorial-heading">帖子管理</h1>
           <strong>{postsQuery.data ? stats.total + " 篇" : "—"}</strong>
           {isTeacher ? <span>{accountName}</span> : (
-            <select aria-label="管理账号" value={accountId ?? ""} disabled={busy || !accountId}
+            <select data-filter-menu="管理账号" aria-label="管理账号" value={accountId ?? ""} disabled={busy || !accountId}
               onChange={event => switchAccount(Number(event.target.value))}>
               {!accountId && <option value="">{postsQuery.isLoading ? "正在加载…" : "暂无可用账号"}</option>}
               {postsQuery.data?.active.map(a => <option key={a.id} value={a.id}>{a.accountName}</option>)}

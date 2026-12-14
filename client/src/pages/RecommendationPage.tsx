@@ -174,19 +174,16 @@ export default function RecommendationPage() {
       {feedback.confirmed && <div className="compass-saved" role="status">✓ 已保存</div>}
       <WorkspaceHeader title="选题库" count={visibleRecs.length} unit="条推荐" scope="选题建议仅作为知识参考，不参与帖子发布流程。">
         {reviewsQuery.data && reviewsQuery.data.length > 0 && (
-          <Dropdown
-            value={selectedReviewId ? String(selectedReviewId) : ""}
-            onChange={(v) => setSelectedReviewId(v ? Number(v) : null)}
-            placeholder="选择报告（可选）"
-            className="w-72"
-            options={[
-              { value: "", label: "不基于报告" },
-              ...reviewsQuery.data.map((r) => ({
-                value: String(r.id),
-                label: `${r.reviewType === "weekly" ? "周报" : "月报"} ${r.periodStart}~${r.periodEnd} · ${scopeLabel(r)}`,
-              })),
-            ]}
-          />
+          <select className="w-72" aria-label="选择报告（可选）" data-filter-menu="报告"
+            value={selectedReviewId ?? ""}
+            onChange={e => setSelectedReviewId(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">不基于报告</option>
+            {reviewsQuery.data.map(r => (
+              <option key={r.id} value={r.id}>
+                {`${r.reviewType === "weekly" ? "周报" : "月报"} ${r.periodStart}~${r.periodEnd} · ${scopeLabel(r)}`}
+              </option>
+            ))}
+          </select>
         )}
         <button
           onClick={handleGenerate}

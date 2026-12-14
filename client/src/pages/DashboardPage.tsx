@@ -2,7 +2,6 @@ import WorkspaceHeader from "../components/layout/WorkspaceHeader.js";
 import { useEffect, useState } from "react";
 import { trpc } from "../lib/trpc.js";
 import { ACCOUNT_LAYER } from "@shared/enums.js";
-import Dropdown from "../components/ui/Dropdown.js";
 import AccountFilter from "../components/ui/AccountFilter.js";
 import NoteLink from "../components/ui/NoteLink.js";
 
@@ -114,12 +113,10 @@ export default function DashboardPage() {
     <div className="compass-dashboard">
       <WorkspaceHeader title="矩阵总览" count={shownAccounts.length} unit="个账号" scope={selectedPeriod.label}
         filters={<>
-          <Dropdown
-            value={period}
-            onChange={(value) => setPeriod(value as DashboardPeriod)}
-            className="w-32"
-            options={PERIOD_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-          />
+          <select aria-label="统计周期" data-filter-menu="统计周期" value={period} className="w-32"
+            onChange={e => setPeriod(e.target.value as DashboardPeriod)}>
+            {PERIOD_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+          </select>
           <AccountFilter
             accounts={accounts}
             selected={selectedAccounts}

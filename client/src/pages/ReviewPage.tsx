@@ -151,7 +151,7 @@ export default function ReviewPage() {
             </div>
           ) : null}
           <select
-            aria-label="报告周期" value={selectedPeriod}
+            data-filter-menu="报告周期" aria-label="报告周期" value={selectedPeriod}
             onChange={(e) => setSelectedPeriod(Number(e.target.value))}
             className="border border-hairline bg-card px-3 py-1.5 text-sm text-ink focus:border-accent outline-none min-w-[10rem]"
           >
