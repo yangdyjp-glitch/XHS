@@ -64,6 +64,18 @@
 :is(.compass-workspace,.compass-auth) :is(button,a,[role=button],select,input,textarea):focus-visible {
   outline:2px solid #3971a4; outline-offset:1px;
 }
+@media (min-width: 1001px) {
+  .ty-compass { --desk-bar-height:48px; }
+  .ty-compass .ty-desk-bar { height:var(--desk-bar-height); flex-shrink:0; }
+  .ty-compass .ty-content { padding-top:12px; }
+  .compass-head { margin-bottom:10px; }
+  .compass-head-row, .ty-compass .posts-page > .posts-heading { min-height:44px; row-gap:6px; }
+  .compass-filters { margin-top:8px; padding-block:7px; row-gap:6px; }
+  .ty-compass .ty-month-head { min-height:50px; padding-block:7px; }
+  .ty-compass .posts-page { row-gap:10px; }
+  .ty-compass .posts-toolbar { padding-block:7px; }
+  .compass-workspace .entry-notes { max-height:max(240px,calc(100dvh - 179px)); }
+}
 @media(max-width:1000px) {
   .compass-head-row { padding-block:10px; }
   .compass-title h1 { font-size:26px; }
