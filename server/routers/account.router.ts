@@ -2,6 +2,7 @@ import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { protectedProcedure, leaderProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
+import { changed, operation, tracked } from "../_core/activity.js";
 import { accounts, users, topics, notes } from "../../drizzle/schema.js";
 import { getAccessibleAccountIds } from "../accountAccess.js";
 
@@ -85,9 +86,10 @@ export const accountRouter = router({
         weeklyTarget: z.number().min(1).default(3),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       await assertAssignableOwner(input.ownerId);
-      const [account] = await db.insert(accounts).values(input).returning();
+      const [account] = await tracked(ctx.user.id, "新增运营账号", tx =>
+        tx.insert(accounts).values(input).returning(), row => operation(row, row.accountName));
       return account;
     }),
 
@@ -104,19 +106,19 @@ export const accountRouter = router({
         status: z.enum(["active", "paused", "archived"]).optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const { id, ...updates } = input;
       if (updates.ownerId !== undefined) await assertAssignableOwner(updates.ownerId);
-      await db
+      await tracked(ctx.user.id, "修改运营账号", tx => tx
         .update(accounts)
         .set({ ...updates, updatedAt: new Date() })
-        .where(eq(accounts.id, id));
+        .where(and(eq(accounts.id, id), changed(accounts, updates))).returning(), row => operation(row, row.accountName));
       return { success: true };
     }),
 
   delete: leaderProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const relatedTopics = await db.select({ id: topics.id }).from(topics).where(eq(topics.accountId, input.id));
       if (relatedTopics.length > 0) {
         throw new Error(`该账号有 ${relatedTopics.length} 个关联选题，请先删除关联选题`);
@@ -127,7 +129,8 @@ export const accountRouter = router({
       }
 
       try {
-        await db.delete(accounts).where(eq(accounts.id, input.id));
+        await tracked(ctx.user.id, "删除运营账号", tx => tx.delete(accounts)
+          .where(eq(accounts.id, input.id)).returning(), row => operation(row, row.accountName));
         return { success: true };
       } catch (e: any) {
         const code = e.code || e.cause?.code;

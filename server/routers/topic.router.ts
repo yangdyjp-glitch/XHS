@@ -3,6 +3,7 @@ import { eq, and, or, ilike, inArray, desc, isNull, isNotNull, sql } from "drizz
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, leaderProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
+import { changed, operation, tracked, postRef, record } from "../_core/activity.js";
 import { topics, accounts, users, notes, metricSnapshots, comments } from "../../drizzle/schema.js";
 import { PRESET_TOPIC_TYPES, isValidXhsNoteUrl, XHS_URL_HINT } from "../../shared/enums.js";
 import { extractNoteUrl } from "../../shared/url.js";
@@ -127,25 +128,28 @@ export const topicRouter = router({
         throw new TRPCError({ code: "FORBIDDEN", message: "没有权限恢复" });
       }
 
-      await db.update(topics).set({ deletedAt: null, updatedAt: new Date() }).where(eq(topics.id, input.id));
+      await tracked(ctx.user.id, "恢复选题", tx => tx.update(topics)
+        .set({ deletedAt: null, updatedAt: new Date() })
+        .where(and(eq(topics.id, input.id), isNotNull(topics.deletedAt))).returning(), row => operation(row, row.title));
       return { success: true };
     }),
 
   // Feature 1: Permanent delete (leader only)
   permanentDelete: leaderProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const [topic] = await db.select().from(topics).where(eq(topics.id, input.id)).limit(1);
       if (!topic) throw new TRPCError({ code: "NOT_FOUND", message: "选题不存在" });
 
-      const relatedNotes = await db.select({ id: notes.id }).from(notes).where(eq(notes.topicId, input.id));
-      if (relatedNotes.length > 0) {
-        const noteIds = relatedNotes.map((n) => n.id);
-        await db.delete(metricSnapshots).where(inArray(metricSnapshots.noteId, noteIds));
-        await db.delete(notes).where(eq(notes.topicId, input.id));
-      }
-      await db.delete(comments).where(eq(comments.topicId, input.id));
-      await db.delete(topics).where(eq(topics.id, input.id));
+      await tracked(ctx.user.id, "永久删除选题", async tx => {
+        const related = tx.select({ id:notes.id }).from(notes).where(eq(notes.topicId, input.id));
+        await tx.delete(metricSnapshots).where(inArray(metricSnapshots.noteId, related));
+        const removed = await tx.delete(notes).where(eq(notes.topicId, input.id))
+          .returning({id:notes.id,accountId:notes.accountId,finalTitle:notes.finalTitle});
+        for (const row of removed) await record(tx, ctx.user.id, "随选题删除帖子", postRef(row));
+        await tx.delete(comments).where(eq(comments.topicId, input.id));
+        return tx.delete(topics).where(eq(topics.id, input.id)).returning();
+      }, row => operation(row, row.title));
       return { success: true };
     }),
 
@@ -253,15 +257,18 @@ export const topicRouter = router({
       const [topic] = await db.select().from(topics).where(eq(topics.id, id)).limit(1);
       if (!topic) throw new TRPCError({ code: "NOT_FOUND", message: "选题不存在" });
 
+      const save = () => tracked(ctx.user.id, "修改选题", tx => tx.update(topics)
+        .set({ ...updates, updatedAt: new Date() }).where(and(eq(topics.id, id), changed(topics, updates))).returning(),
+        row => operation(row, row.title));
       // Leaders can always edit
       if (ctx.user.role === "leader") {
-        await db.update(topics).set({ ...updates, updatedAt: new Date() }).where(eq(topics.id, id));
+        await save();
         return { success: true };
       }
 
       // Editors can edit title of "writing" or "published" topics even if not creator
       if (ctx.user.role === "editor" && (topic.status === "writing" || topic.status === "published") && input.title && Object.keys(updates).length === 1) {
-        await db.update(topics).set({ title: input.title, updatedAt: new Date() }).where(eq(topics.id, id));
+        await save();
         return { success: true };
       }
 
@@ -278,7 +285,7 @@ export const topicRouter = router({
         throw new TRPCError({ code: "BAD_REQUEST", message: "待审批/写作中的选题必须填写计划发布时间" });
       }
 
-      await db.update(topics).set({ ...updates, updatedAt: new Date() }).where(eq(topics.id, id));
+      await save();
       return { success: true };
     }),
 
@@ -501,10 +508,10 @@ export const topicRouter = router({
       }
 
       // Soft delete: set deletedAt timestamp
-      await db
+      await tracked(ctx.user.id, "选题移入回收箱", tx => tx
         .update(topics)
         .set({ deletedAt: new Date(), updatedAt: new Date() })
-        .where(eq(topics.id, input.id));
+        .where(and(eq(topics.id, input.id), isNull(topics.deletedAt))).returning(), row => operation(row, row.title));
 
       return { success: true };
     }),
@@ -545,23 +552,23 @@ export const topicRouter = router({
 
   renameType: leaderProcedure
     .input(z.object({ oldType: z.string().min(1), newType: z.string().min(1) }))
-    .mutation(async ({ input }) => {
-      const affected = await db
+    .mutation(async ({ ctx, input }) => {
+      const affected = await tracked(ctx.user.id, "更名选题类型", tx => tx
         .update(topics)
         .set({ topicType: input.newType, updatedAt: new Date() })
-        .where(eq(topics.topicType, input.oldType))
-        .returning({ id: topics.id });
+        .where(and(eq(topics.topicType, input.oldType), changed(topics, {topicType:input.newType})))
+        .returning({ id: topics.id, accountId:topics.accountId, title:topics.title }), row => operation(row, row.title));
       return { success: true, updatedCount: affected.length };
     }),
 
   deleteType: leaderProcedure
     .input(z.object({ topicType: z.string().min(1) }))
-    .mutation(async ({ input }) => {
-      const affected = await db
+    .mutation(async ({ ctx, input }) => {
+      const affected = await tracked(ctx.user.id, "移除选题类型", tx => tx
         .update(topics)
         .set({ topicType: "未分类", updatedAt: new Date() })
-        .where(eq(topics.topicType, input.topicType))
-        .returning({ id: topics.id });
+        .where(and(eq(topics.topicType, input.topicType), changed(topics, {topicType:"未分类"})))
+        .returning({ id: topics.id, accountId:topics.accountId, title:topics.title }), row => operation(row, row.title));
       return { success: true, updatedCount: affected.length };
     }),
 });

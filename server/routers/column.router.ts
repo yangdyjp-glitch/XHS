@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { protectedProcedure, leaderProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
+import { changed, operation, tracked } from "../_core/activity.js";
 import { columns } from "../../drizzle/schema.js";
 
 export const columnRouter = router({
@@ -27,8 +28,9 @@ export const columnRouter = router({
         targetUserType: z.string().optional(),
       })
     )
-    .mutation(async ({ input }) => {
-      const [col] = await db.insert(columns).values(input).returning();
+    .mutation(async ({ ctx, input }) => {
+      const [col] = await tracked(ctx.user.id, "新建栏目", tx =>
+        tx.insert(columns).values(input).returning(), row => operation(row, row.name));
       return col;
     }),
 
@@ -42,9 +44,10 @@ export const columnRouter = router({
         status: z.enum(["active", "paused", "archived"]).optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const { id, ...updates } = input;
-      await db.update(columns).set(updates).where(eq(columns.id, id));
+      await tracked(ctx.user.id, "修改栏目", tx => tx.update(columns)
+        .set(updates).where(and(eq(columns.id, id), changed(columns, updates))).returning(), row => operation(row, row.name));
       return { success: true };
     }),
 });

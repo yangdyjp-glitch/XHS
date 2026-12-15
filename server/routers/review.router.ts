@@ -3,6 +3,7 @@ import { eq, and, gte, lte, desc, asc, sql, isNull, inArray } from "drizzle-orm"
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, leaderProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
+import { changed, operation, tracked } from "../_core/activity.js";
 import {
   reviews,
   notes,
@@ -200,7 +201,7 @@ export const reviewRouter = router({
         accountIds: z.array(z.number()).optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       let periodStart: string, periodEnd: string;
 
       if (input.periodStart && input.periodEnd) {
@@ -227,7 +228,7 @@ export const reviewRouter = router({
 
       const scope = !accountIds ? "matrix" : accountIds.length === 1 ? "account" : "multi";
 
-      const [review] = await db
+      const [review] = await tracked(ctx.user.id, "生成复盘报告", tx => tx
         .insert(reviews)
         .values({
           reviewType: input.type,
@@ -239,7 +240,7 @@ export const reviewRouter = router({
           summaryJson: data.totals,
           highlights: `发布${data.totals.noteCount}篇笔记，总曝光${data.totals.totalImpression}，总阅读${data.totals.totalView}`,
         })
-        .returning();
+        .returning(), row => operation(row, row.periodStart + " 至 " + row.periodEnd));
 
       return { review, data };
     }),
@@ -293,17 +294,17 @@ export const reviewRouter = router({
 
       // 同步刷新报告概览：报告生成后底层数据可能有变动（如发布时间回填、补录笔记），
       // 让 KPI 概览与本次分析实际使用的数据保持一致，避免出现"概览18篇、分析21篇"的不一致。
-      await db
-        .update(reviews)
-        .set({
-          summaryJson: data.totals,
-          highlights: `发布${data.totals.noteCount}篇笔记，总曝光${data.totals.totalImpression}，总阅读${data.totals.totalView}`,
-        })
-        .where(eq(reviews.id, review.id));
+      const summary = {
+        summaryJson: data.totals,
+        highlights: `发布${data.totals.noteCount}篇笔记，总曝光${data.totals.totalImpression}，总阅读${data.totals.totalView}`,
+      };
+      await tracked(ctx.user.id, "更新复盘概览", tx => tx.update(reviews).set(summary)
+        .where(and(eq(reviews.id, review.id), changed(reviews, summary)))
+        .returning(), row => operation(row, row.periodStart + " 至 " + row.periodEnd));
 
       const { result, tokensUsed, prompt } = await analyzePerformance(data);
 
-      const [analysis] = await db
+      const [analysis] = await tracked(ctx.user.id, "生成复盘分析", tx => tx
         .insert(aiAnalysisResults)
         .values({
           reviewId: review.id,
@@ -320,7 +321,7 @@ export const reviewRouter = router({
           tokensUsed,
           createdBy: ctx.user.id,
         })
-        .returning();
+        .returning(), row => operation(row, row.periodStart + " 至 " + row.periodEnd));
 
       return { analysis, result };
     }),
@@ -364,7 +365,7 @@ export const reviewRouter = router({
       const allowedTopicTypes = await getAllowedTopicTypes();
       const { result, tokensUsed, prompt } = await generateRecommendations(data, analysisResult, upcomingEvents, rejected, allowedTopicTypes);
 
-      const [analysis] = await db
+      const [analysis] = await tracked(ctx.user.id, "生成选题推荐", tx => tx
         .insert(aiAnalysisResults)
         .values({
           reviewId: reviewId,
@@ -381,21 +382,25 @@ export const reviewRouter = router({
           tokensUsed,
           createdBy: ctx.user.id,
         })
-        .returning();
+        .returning(), row => operation(row, row.periodStart + " 至 " + row.periodEnd));
 
       return { analysis, result };
     }),
 
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       // 单次往返：用数据修改型 CTE 一并删除子表分析结果 + 报告本身。
       // 省去原先的存在性 SELECT 和第二次 DELETE（远程库共减少 2 次往返）。
       await db.execute(sql`
         WITH del_analyses AS (
           DELETE FROM ai_analysis_results WHERE review_id = ${input.id}
+        ), removed AS (
+          DELETE FROM reviews WHERE id = ${input.id}
+          RETURNING id, account_id, period_start, period_end
         )
-        DELETE FROM reviews WHERE id = ${input.id}
+        INSERT INTO compass_activity (kind, entity_id, account_id, actor_id, action, subject)
+        SELECT 'operation', id, account_id, ${ctx.user.id}, '删除复盘报告', period_start || ' 至 ' || period_end FROM removed
       `);
       return { success: true };
     }),
@@ -435,7 +440,7 @@ export const reviewRouter = router({
         ),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const [row] = await db
         .select()
         .from(aiAnalysisResults)
@@ -444,10 +449,12 @@ export const reviewRouter = router({
       if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "推荐结果不存在" });
       const existing = (row.resultJson as any) || {};
       const updated = { ...existing, recommendations: input.recommendations };
-      await db
+      await tracked(ctx.user.id, "更新选题推荐", tx => tx
         .update(aiAnalysisResults)
         .set({ resultJson: updated })
-        .where(eq(aiAnalysisResults.id, input.id));
+        .where(and(eq(aiAnalysisResults.id, input.id), changed(aiAnalysisResults, {resultJson:updated})))
+        .returning({id:aiAnalysisResults.id, accountId:aiAnalysisResults.accountId}),
+        saved => operation(saved, "推荐 #" + saved.id));
       return { success: true };
     }),
 
@@ -463,14 +470,14 @@ export const reviewRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      await db.insert(rejectedRecommendations).values({
+      await tracked(ctx.user.id, "否决选题推荐", tx => tx.insert(rejectedRecommendations).values({
         title: input.title,
         topicType: input.topicType || null,
         keywords: input.keywords || [],
         reason: input.reason || null,
         accountId: input.accountId || null,
         createdBy: ctx.user.id,
-      });
+      }).returning(), row => operation(row, row.title));
       return { success: true };
     }),
 

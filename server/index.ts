@@ -174,7 +174,8 @@ app.get("/api/metric/pending", async (req, res) => {
 app.post("/api/metric/upsert", async (req, res) => {
   try {
     const { db } = await import("./db.js");
-    const { accounts, metricSnapshots, notes, users } = await import("../drizzle/schema.js");
+    const { accounts, notes } = await import("../drizzle/schema.js");
+    const { saveMetric } = await import("./_core/activity.js");
     const { SNAPSHOT_DAYS } = await import("../shared/enums.js");
     const { toShanghaiDateKey } = await import("../shared/xhsSync.js");
     const { eq, and } = await import("drizzle-orm");
@@ -195,14 +196,7 @@ app.post("/api/metric/upsert", async (req, res) => {
     }
     const snapshotDate = new Date(new Date(note.publishedAt).getTime() + input.daysSincePublish * 86_400_000);
     const data = { noteId: input.noteId, daysSincePublish: input.daysSincePublish, impression: input.impression, view: input.view, likeCount: input.likeCount, collect: input.collect, commentCount: input.commentCount, shareCount: input.shareCount, coverClickRate: input.coverClickRate ?? null, notes: input.notes ?? null, snapshotDate: toShanghaiDateKey(snapshotDate), recordedBy: payload.userId };
-    const existing = await db.select({ id: metricSnapshots.id }).from(metricSnapshots).where(and(eq(metricSnapshots.noteId, input.noteId), eq(metricSnapshots.daysSincePublish, input.daysSincePublish))).limit(1);
-    if (existing.length > 0) {
-      await db.update(metricSnapshots).set(data).where(eq(metricSnapshots.id, existing[0].id));
-      res.json({ id: existing[0].id, updated: true });
-    } else {
-      const [result] = await db.insert(metricSnapshots).values(data).returning({ id: metricSnapshots.id });
-      res.json({ id: result.id, updated: false });
-    }
+    res.json(await saveMetric(data));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
@@ -363,6 +357,9 @@ async function startServer() {
     });
   }
 
+  // Business writes and their activity entries must be ready together.
+  const { ensureActivityTable } = await import("./_core/activity.js");
+  await ensureActivityTable();
   const host = process.env.HOST || "0.0.0.0";
   app.listen(PORT, host, () => {
     console.log(`[Compass] Server running at http://${host}:${PORT} (${process.env.NODE_ENV || "development"})`);

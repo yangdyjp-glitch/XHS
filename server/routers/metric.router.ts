@@ -3,6 +3,7 @@ import { eq, and, inArray, isNotNull } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
+import { saveMetric } from "../_core/activity.js";
 import { metricSnapshots, notes, accounts } from "../../drizzle/schema.js";
 import { SNAPSHOT_DAYS } from "../../shared/enums.js";
 import { toShanghaiDateKey } from "../../shared/xhsSync.js";
@@ -148,31 +149,6 @@ export const metricRouter = router({
         recordedBy: ctx.user.id,
       };
 
-      // 先查后写：不依赖数据库唯一约束（避免「ON CONFLICT 无匹配约束」导致保存直接失败）。
-      const existing = await db
-        .select({ id: metricSnapshots.id })
-        .from(metricSnapshots)
-        .where(
-          and(
-            eq(metricSnapshots.noteId, input.noteId),
-            eq(metricSnapshots.daysSincePublish, input.daysSincePublish)
-          )
-        )
-        .limit(1);
-
-      if (existing.length > 0) {
-        await db
-          .update(metricSnapshots)
-          .set(data)
-          .where(eq(metricSnapshots.id, existing[0].id));
-        return { id: existing[0].id, updated: true };
-      }
-
-      const [result] = await db
-        .insert(metricSnapshots)
-        .values(data)
-        .returning({ id: metricSnapshots.id });
-
-      return { id: result.id, updated: false };
+      return saveMetric(data);
     }),
 });

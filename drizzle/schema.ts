@@ -10,7 +10,23 @@ import {
   jsonb,
   unique,
   doublePrecision,
+  index,
 } from "drizzle-orm/pg-core";
+
+// Store only the action and a display label. No cascading foreign keys: a deleted
+// post, topic or account must still appear in the manager's timeline.
+export const compassActivity = pgTable("compass_activity", {
+  id: serial("id").primaryKey(),
+  kind: text("kind").notNull().$type<"post" | "edit" | "snapshot" | "sync" | "partial" | "failed" | "operation">(),
+  entityId: integer("entity_id").notNull(),
+  accountId: integer("account_id"),
+  actorId: integer("actor_id").notNull(),
+  action: text("action").notNull(),
+  subject: text("subject").notNull(),
+  info: text("info"),
+  snapshotIds: integer("snapshot_ids").array(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [index("compass_activity_time").on(table.createdAt)]);
 
 // ==================== 用户与组织 ====================
 

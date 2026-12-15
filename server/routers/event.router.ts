@@ -3,6 +3,7 @@ import { eq, gte, lte, and, desc, asc } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
+import { operation, tracked } from "../_core/activity.js";
 import { calendarEvents } from "../../drizzle/schema.js";
 
 export const EVENT_CATEGORIES = {
@@ -192,20 +193,21 @@ export const eventRouter = router({
       category: z.string().min(1),
     }))
     .mutation(async ({ ctx, input }) => {
-      const [event] = await db
+      const [event] = await tracked(ctx.user.id, "新增日程", tx => tx
         .insert(calendarEvents)
         .values({ ...input, isBuiltin: false, createdBy: ctx.user.id })
-        .returning();
+        .returning(), row => operation(row, row.title));
       return event;
     }),
 
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const [event] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, input.id)).limit(1);
       if (!event) throw new TRPCError({ code: "NOT_FOUND", message: "事件不存在" });
       if (event.isBuiltin) throw new TRPCError({ code: "FORBIDDEN", message: "内置事件不可删除" });
-      await db.delete(calendarEvents).where(eq(calendarEvents.id, input.id));
+      await tracked(ctx.user.id, "删除日程", tx => tx.delete(calendarEvents)
+        .where(eq(calendarEvents.id, input.id)).returning(), row => operation(row, row.title));
       return { success: true };
     }),
 

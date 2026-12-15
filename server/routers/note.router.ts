@@ -3,6 +3,8 @@ import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
+import { postRef, record, tracked } from "../_core/activity.js";
+import { syncIssue } from "../../shared/syncIssue.js";
 import { accounts, metricSnapshots, notes, topics, users } from "../../drizzle/schema.js";
 import { SNAPSHOT_DAYS } from "../../shared/enums.js";
 import { extractNoteUrl, extractXhsNoteId, isSupportedXhsNoteUrl, xhsShortLink } from "../../shared/url.js";
@@ -128,7 +130,7 @@ export const noteRouter = router({
           continue;
         }
 
-        const [created] = await db
+        const [created] = await tracked(ctx.user.id, "登记帖子", tx => tx
           .insert(notes)
           .values({
             topicId: null,
@@ -139,9 +141,11 @@ export const noteRouter = router({
             externalNoteId,
             publishedAt: null,
             registeredBy: ctx.user.id,
+            createdAt: new Date(),
             syncStatus: "pending",
           })
-          .returning({ id: notes.id });
+          .returning({ id: notes.id, accountId: notes.accountId, finalTitle: notes.finalTitle, createdAt: notes.createdAt }),
+          row => ({...postRef(row), kind: "post", createdAt: row.createdAt}));
         results.push({ raw, status: "created", noteId: created.id });
       }
 
@@ -224,8 +228,9 @@ export const noteRouter = router({
         const [saved] = await tx.update(notes).set({ externalNoteId })
           .where(and(eq(notes.id, note.id), eq(notes.accountId, note.accountId),
             or(isNull(notes.externalNoteId), eq(notes.externalNoteId, ""), eq(notes.externalNoteId, externalNoteId))))
-          .returning({ externalNoteId: notes.externalNoteId });
+          .returning({ id: notes.id, accountId: notes.accountId, finalTitle: notes.finalTitle });
         if (!saved) throw new TRPCError({ code: "CONFLICT", message: "帖子已变更，请刷新后重试" });
+        if (!existing) await record(tx, ctx.user.id, "关联帖子链接", postRef(saved));
         return { externalNoteId };
       });
     }),
@@ -297,7 +302,8 @@ export const noteRouter = router({
         if (!current || (input.creatorNoteId && input.creatorNoteId !== current.externalNoteId)) {
           throw new TRPCError({code:"CONFLICT",message:"帖子关联已变更，请刷新列表后重试"});
         }
-        let saved = 0;
+        const now = new Date();
+        const snapshotIds: number[] = [];
         for (const snapshot of input.snapshots) {
           const data = {
             noteId: input.id,
@@ -312,12 +318,13 @@ export const noteRouter = router({
             coverClickRate: snapshot.coverClickRate ?? null,
             recordedBy: ctx.user.id,
             notes: "auto-fetch via platform",
+            createdAt: now,
           };
           // A manual entry may have been saved after the queue was read.
           const inserted = await tx.insert(metricSnapshots).values(data)
             .onConflictDoNothing({ target: [metricSnapshots.noteId, metricSnapshots.daysSincePublish] })
             .returning({ id: metricSnapshots.id });
-          saved += inserted.length;
+          snapshotIds.push(...inserted.map(row => row.id));
         }
         let warning = input.warning;
         if (current.retryPending && !warning) {
@@ -328,14 +335,17 @@ export const noteRouter = router({
           else if (getDueSnapshotDays(publishedAt.toISOString(),recorded.map(m=>m.day)).length)
             warning = "到期指标尚未补齐";
         }
-        const now = new Date();
-        await tx.update(notes).set({
+        const [post] = await tx.update(notes).set({
           finalTitle: input.title, publishedAt,
           ...(!current.cover && input.coverImage ? {coverImage:input.coverImage} : {}),
           syncStatus: warning ? "partial" : "synced", syncError: warning || null, lastSyncedAt: now,
           ...(current.retryPending && !warning ? {retryCompletedAt:now} : {}),
-        }).where(eq(notes.id,input.id));
-        return { savedSnapshots:saved, warning };
+        }).where(eq(notes.id,input.id)).returning({ id: notes.id, accountId: notes.accountId, finalTitle: notes.finalTitle });
+        await record(tx, ctx.user.id, warning ? "部分同步" : "同步帖子数据", {
+          ...postRef(post), kind: warning ? "partial" : "sync", snapshotIds, createdAt: now,
+          info: snapshotIds.length ? "新增 " + snapshotIds.length + " 份快照" : "更新帖子信息",
+        });
+        return { savedSnapshots:snapshotIds.length, warning };
       });
       return { success: true, ...result };
     }),
@@ -344,10 +354,13 @@ export const noteRouter = router({
     .input(z.object({ id: z.number(), message: z.string().min(1).max(1000) }))
     .mutation(async ({ ctx, input }) => {
       await assertNoteAccess(ctx.user, input.id);
-      await db
+      const now = new Date();
+      await tracked(ctx.user.id, "同步异常", tx => tx
         .update(notes)
-        .set({ syncStatus: "failed", syncError: input.message, lastSyncedAt: new Date() })
-        .where(eq(notes.id, input.id));
+        .set({ syncStatus: "failed", syncError: input.message, lastSyncedAt: now })
+        .where(eq(notes.id, input.id))
+        .returning({id:notes.id, accountId:notes.accountId, finalTitle:notes.finalTitle}),
+        row => ({...postRef(row), kind:"failed", createdAt:now, info:syncIssue(input.message).reason}));
       return { success: true };
     }),
 
@@ -436,7 +449,7 @@ export const noteRouter = router({
       await assertAccountAccess(ctx.user, topic.accountId);
       const cleanUrl = extractNoteUrl(input.xhsNoteUrl);
       if (!cleanUrl) throw new TRPCError({ code: "BAD_REQUEST", message: "无法识别笔记链接" });
-      const [note] = await db.insert(notes).values({
+      const [note] = await tracked(ctx.user.id, "登记帖子", tx => tx.insert(notes).values({
         topicId: input.topicId,
         accountId: topic.accountId,
         finalTitle: input.finalTitle,
@@ -444,8 +457,9 @@ export const noteRouter = router({
         externalNoteId: extractXhsNoteId(cleanUrl),
         publishedAt: new Date(input.publishedAt),
         registeredBy: ctx.user.id,
+        createdAt: new Date(),
         syncStatus: "synced",
-      }).returning();
+      }).returning(), row => ({...postRef(row), kind:"post", createdAt:row.createdAt}));
       return note;
     }),
 
@@ -464,7 +478,18 @@ export const noteRouter = router({
         if (!cleanUrl) throw new TRPCError({ code: "BAD_REQUEST", message: "无法识别笔记链接" });
         updates.xhsNoteUrl = cleanUrl;
       }
-      await db.update(notes).set(updates).where(eq(notes.id, id));
+      await db.transaction(async tx => {
+        const [old] = await tx.select().from(notes).where(eq(notes.id,id)).for("update");
+        if (!old) return;
+        const fields = (["finalTitle","xhsNoteUrl","status"] as const)
+          .filter(key => updates[key] !== undefined && updates[key] !== old[key]);
+        if (!fields.length) return;
+        const [row] = await tx.update(notes).set(updates).where(eq(notes.id,id)).returning();
+        const action = fields.includes("status") ? row.status === "live" ? "恢复帖子" :
+          row.status === "hidden" ? "隐藏帖子" : "移除帖子" : "修改帖子";
+        const labels = {finalTitle:"标题", xhsNoteUrl:"链接", status:"状态"};
+        await record(tx, ctx.user.id, action, {...postRef(row), info:fields.map(key => labels[key]).join("、")});
+      });
       return { success: true };
     }),
 
@@ -472,8 +497,11 @@ export const noteRouter = router({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
       await assertNoteAccess(ctx.user, input.id);
-      await db.delete(metricSnapshots).where(eq(metricSnapshots.noteId, input.id));
-      await db.delete(notes).where(eq(notes.id, input.id));
+      await tracked(ctx.user.id, "删除帖子", async tx => {
+        await tx.delete(metricSnapshots).where(eq(metricSnapshots.noteId, input.id));
+        return tx.delete(notes).where(eq(notes.id, input.id))
+          .returning({id:notes.id, accountId:notes.accountId, finalTitle:notes.finalTitle});
+      }, postRef);
       return { success: true };
     }),
 

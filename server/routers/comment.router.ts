@@ -2,6 +2,7 @@ import { z } from "zod";
 import { eq, desc } from "drizzle-orm";
 import { protectedProcedure, router } from "../_core/trpc.js";
 import { db } from "../db.js";
+import { operation, tracked } from "../_core/activity.js";
 import { comments, users } from "../../drizzle/schema.js";
 
 export const commentRouter = router({
@@ -31,14 +32,14 @@ export const commentRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const [comment] = await db
+      const [comment] = await tracked(ctx.user.id, "新增选题评论", tx => tx
         .insert(comments)
         .values({
           topicId: input.topicId,
           authorId: ctx.user.id,
           content: input.content,
         })
-        .returning();
+        .returning(), row => operation(row, "选题 #" + row.topicId));
       return comment;
     }),
 });
